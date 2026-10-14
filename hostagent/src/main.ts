@@ -12,7 +12,7 @@ import {
     startHubRegistration
 } from 'flyingfish_core';
 import {SchemaDefaultArgs} from 'figtree-schemas';
-import {buildNetdeviceCapabilityManifest} from 'flyingfish_schemas';
+import {buildHostagentCapabilityManifest} from 'flyingfish_schemas';
 import * as fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -23,6 +23,7 @@ import {WanIpv6Maintainer} from './inc/Wan/WanIpv6Maintainer.js';
 import {WanLeaseReporter} from './inc/Wan/WanLeaseReporter.js';
 import {HostRouteProbe} from './inc/Discovery/HostRouteProbe.js';
 import {HostInfoReporter} from './inc/Discovery/HostInfoReporter.js';
+import {HostMetricsCollector} from './inc/Discovery/HostMetricsCollector.js';
 import {DhcpLeaseReporter} from './inc/Lan/DhcpLeaseReporter.js';
 import {DnsmasqRunner} from './inc/Lan/DnsmasqRunner.js';
 import {ensureLanAddress, ensureLanIpv6, ensureLanLinkUp} from './inc/Lan/LanAddress.js';
@@ -31,6 +32,7 @@ import {LanConfigClient} from './inc/Lan/LanConfigClient.js';
 import {HostInterfaceScanner} from './inc/Discovery/HostInterfaceScanner.js';
 import {InterfaceReporter} from './inc/Discovery/InterfaceReporter.js';
 import {NetfilterApplier} from './inc/Netfilter/NetfilterApplier.js';
+import {NftMssClamp} from './inc/Netfilter/NftMssClamp.js';
 import {NetfilterConfigClient} from './inc/Netfilter/NetfilterConfigClient.js';
 
 
@@ -91,13 +93,13 @@ import {NetfilterConfigClient} from './inc/Netfilter/NetfilterConfigClient.js';
         Logger.getLogger().add(new HubLogTransport({
             hubUrl: tConfig.registry.url,
             secret: tConfig.registry.secret,
-            area: 'netdevice'
+            area: 'hostagent'
         }));
     }
 
-    Logger.getLogger().info('Start FlyingFish Netdevice ...');
+    Logger.getLogger().info('Start FlyingFish Hostagent ...');
 
-    const commonName = tConfig.pki?.commonName ?? `netdevice@${os.hostname()}`;
+    const commonName = tConfig.pki?.commonName ?? `hostagent@${os.hostname()}`;
 
     // Node PKI (own-PKI epic 9.4): enroll + auto-renew this node's own service cert.
     let nodeIdentity: PkiClientIdentity | undefined;
@@ -128,15 +130,15 @@ import {NetfilterConfigClient} from './inc/Netfilter/NetfilterConfigClient.js';
 
             nodeIdentity = {cert: identity.certificate, key: identity.privateKey};
 
-            Logger.getLogger().info(`Netdevice PKI identity ready (nodeUid ${identity.nodeUid})`);
+            Logger.getLogger().info(`Hostagent PKI identity ready (nodeUid ${identity.nodeUid})`);
         } catch (error) {
-            Logger.getLogger().error('Netdevice PKI enrollment failed (continuing without a node certificate)', error);
+            Logger.getLogger().error('Hostagent PKI enrollment failed (continuing without a node certificate)', error);
         }
     }
 
     // Announce this node to the Hub registry (part list). Optional and best-effort:
     // a failed registration (e.g. the backend is briefly unreachable during a
-    // redeploy) must NOT crash the part. netdevice has no server of its own, so an
+    // redeploy) must NOT crash the part. hostagent has no server of its own, so an
     // unhandled throw here would drain the event loop and exit — turning one blip
     // into a crash-loop. The heartbeat set up inside startHubRegistration re-registers
     // once the Hub is reachable again; if the initial call throws, the reconcile loop
@@ -146,11 +148,11 @@ import {NetfilterConfigClient} from './inc/Netfilter/NetfilterConfigClient.js';
             await startHubRegistration(
                 tConfig.registry.url,
                 tConfig.registry.secret,
-                buildNetdeviceCapabilityManifest(`netdevice@${os.hostname()}`),
+                buildHostagentCapabilityManifest(`hostagent@${os.hostname()}`),
                 {identity: nodeIdentity}
             );
         } catch (error) {
-            Logger.getLogger().warn('Netdevice Hub registration failed (continuing; will retry on heartbeat)', error);
+            Logger.getLogger().warn('Hostagent Hub registration failed (continuing; will retry on heartbeat)', error);
         }
     }
 
@@ -164,12 +166,16 @@ import {NetfilterConfigClient} from './inc/Netfilter/NetfilterConfigClient.js';
         const lanReporter = new DhcpLeaseReporter(tConfig.registry.url, tConfig.registry.secret);
         const interfaceReporter = new InterfaceReporter(tConfig.registry.url, tConfig.registry.secret);
         const hostInfoReporter = new HostInfoReporter(tConfig.registry.url, tConfig.registry.secret);
+        const hostMetricsCollector = new HostMetricsCollector();
         const netfilterClient = new NetfilterConfigClient(tConfig.registry.url, tConfig.registry.secret);
         const netfilterApplier = new NetfilterApplier();
-        const intervalMs = tConfig.netdevice?.reconcileIntervalMs ?? Config.DEFAULT_RECONCILE_INTERVAL_MS;
+        // Static TCP MSS clamp (PMTUD black-hole fix). Separate from the native binding's
+        // per-config ruleset: it is config-independent and rustables can't express it.
+        const mssClamp = new NftMssClamp();
+        const intervalMs = tConfig.hostagent?.reconcileIntervalMs ?? Config.DEFAULT_RECONCILE_INTERVAL_MS;
 
         if (!netfilterApplier.isAvailable()) {
-            Logger.getLogger().warn('Netdevice netfilter: native binding unavailable — running without applying the nftables ruleset');
+            Logger.getLogger().warn('Hostagent netfilter: native binding unavailable — running without applying the nftables ruleset');
         }
 
         let wanRunner: DhcpClientRunner | null = null;
@@ -204,14 +210,14 @@ import {NetfilterConfigClient} from './inc/Netfilter/NetfilterConfigClient.js';
                 }
 
                 wanRunner = new DhcpClientRunner(wanInterface, (lease): void => {
-                    Logger.getLogger().info(`Netdevice WAN: lease on ${lease.interface} ${lease.ipv4_address}/${lease.ipv4_prefix} via ${lease.gateway}`);
+                    Logger.getLogger().info(`Hostagent WAN: lease on ${lease.interface} ${lease.ipv4_address}/${lease.ipv4_prefix} via ${lease.gateway}`);
                     wanReporter.report(lease).catch((): void => {
                         // best-effort
                     });
                 });
                 wanRunner.start();
 
-                Logger.getLogger().info(`Netdevice WAN: running udhcpc on ${wanInterface}`);
+                Logger.getLogger().info(`Hostagent WAN: running udhcpc on ${wanInterface}`);
             }
         };
 
@@ -285,7 +291,7 @@ import {NetfilterConfigClient} from './inc/Netfilter/NetfilterConfigClient.js';
                 runner.start();
                 lanRunners.set(iface, runner);
 
-                Logger.getLogger().info(`Netdevice LAN: dnsmasq reconciled for ${iface} (enable=${dnsmasqConfig.enable})`);
+                Logger.getLogger().info(`Hostagent LAN: dnsmasq reconciled for ${iface} (enable=${dnsmasqConfig.enable})`);
             }
 
             // Stop dnsmasq for LAN interfaces that dropped out of the config.
@@ -293,7 +299,7 @@ import {NetfilterConfigClient} from './inc/Netfilter/NetfilterConfigClient.js';
                 if (!seen.has(iface)) {
                     runner.stop();
                     lanRunners.delete(iface);
-                    Logger.getLogger().info(`Netdevice LAN: dnsmasq stopped for removed interface ${iface}`);
+                    Logger.getLogger().info(`Hostagent LAN: dnsmasq stopped for removed interface ${iface}`);
                 }
             }
 
@@ -309,11 +315,14 @@ import {NetfilterConfigClient} from './inc/Netfilter/NetfilterConfigClient.js';
 
         // Host info (absorbed from the former ff-himhip part): probe the default-route
         // host IP + gateway (+ gateway MAC via the neighbour table) and report it to the
-        // Hub over HTTP (replaces HimHIP-over-Redis).
+        // Hub over HTTP (replaces HostInfoStore-over-Redis).
         const reconcileHostInfo = async(): Promise<void> => {
             const hostInfo = await HostRouteProbe.probe();
 
             if (hostInfo !== null) {
+                // Attach live host resource metrics (CPU/RAM/disk/load/temp) alongside
+                // the host/gateway facts, so the dashboard Host card shows real figures.
+                hostInfo.metrics = await hostMetricsCollector.collect();
                 await hostInfoReporter.report(hostInfo);
             }
         };
@@ -321,6 +330,10 @@ import {NetfilterConfigClient} from './inc/Netfilter/NetfilterConfigClient.js';
         // Netfilter (absorbed from the former ff-netfilter part): pull the resolved
         // router config + program the host nftables ruleset via the native binding.
         const reconcileNetfilter = async(): Promise<void> => {
+            // Keep the static MSS-clamp tables in place (self-heals if ever flushed); this
+            // is independent of the pull below, so it runs even when no config comes back.
+            await mssClamp.ensure();
+
             const config = await netfilterClient.fetchConfig();
 
             if (config === null) {
@@ -342,10 +355,10 @@ import {NetfilterConfigClient} from './inc/Netfilter/NetfilterConfigClient.js';
             // The first reconcile is best-effort too: a transient failure (backend
             // not ready yet) must not exit the process before the interval below
             // takes over.
-            Logger.getLogger().warn('Netdevice initial reconcile failed (will retry next interval)', error);
+            Logger.getLogger().warn('Hostagent initial reconcile failed (will retry next interval)', error);
         });
 
-        // NOT unref'd: this reconcile loop IS the daemon's reason to live. netdevice
+        // NOT unref'd: this reconcile loop IS the daemon's reason to live. hostagent
         // has no listening server; if the interval were unref'd the process would
         // stay up only while a child (udhcpc/dnsmasq) happens to be running, so a
         // reconcile that spawns nothing (e.g. no roles assigned yet, or a transient
@@ -354,7 +367,7 @@ import {NetfilterConfigClient} from './inc/Netfilter/NetfilterConfigClient.js';
         // self-heal on the next tick. Docker stops it with SIGTERM.
         setInterval((): void => {
             reconcileOnce().catch((error: unknown): void => {
-                Logger.getLogger().warn('Netdevice reconcile failed (will retry next interval)', error);
+                Logger.getLogger().warn('Hostagent reconcile failed (will retry next interval)', error);
             });
         }, intervalMs);
 
@@ -370,6 +383,6 @@ import {NetfilterConfigClient} from './inc/Netfilter/NetfilterConfigClient.js';
         }, Config.DEFAULT_INTERFACE_REPORT_INTERVAL_MS).unref();
     }
 })().catch((error: unknown): void => {
-    console.error('FlyingFish netdevice failed to start:', error);
+    console.error('FlyingFish hostagent failed to start:', error);
     process.exit(1);
 });

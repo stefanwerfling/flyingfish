@@ -141,7 +141,7 @@ export class WanIpv6Maintainer {
             if (del.ok) {
                 removed.push(`${addr.address}/${addr.prefixLen}`);
             } else if (!(/Cannot assign|not exist/iu).test(del.stderr)) {
-                Logger.getLogger().warn(`Netdevice WAN: could not remove stale IPv6 ${addr.address}/${addr.prefixLen} on ${wanInterface}: ${del.stderr.trim()}`);
+                Logger.getLogger().warn(`Hostagent WAN: could not remove stale IPv6 ${addr.address}/${addr.prefixLen} on ${wanInterface}: ${del.stderr.trim()}`);
             }
         }
 
@@ -150,14 +150,21 @@ export class WanIpv6Maintainer {
         // logging that each tick would flood the Log-Center with identical lines.
         const removedKey = [...removed].sort().join(',');
 
-        if (removed.length > 0 && removedKey !== this._lastRemovedKey) {
-            Logger.getLogger().info(
-                `Netdevice WAN: removed ${removed.length} stale (deprecated) IPv6 prefix(es) on ` +
-                `${wanInterface} [${removed.join(', ')}] — kernel purges their masqueraded conntrack entries`
-            );
-        }
+        // Only remember (and gate on) NON-empty removals. The upstream keeps re-advertising
+        // the old prefixes, so they flap: a cycle that removes them alternates with one that
+        // finds none left. If an empty cycle reset the key to '', the next non-empty cycle
+        // would re-log the IDENTICAL set — exactly the per-tick flood we want to avoid. So an
+        // empty cycle leaves the key untouched; the same set is logged once until it changes.
+        if (removed.length > 0) {
+            if (removedKey !== this._lastRemovedKey) {
+                Logger.getLogger().info(
+                    `Hostagent WAN: removed ${removed.length} stale (deprecated) IPv6 prefix(es) on ` +
+                    `${wanInterface} [${removed.join(', ')}] — kernel purges their masqueraded conntrack entries`
+                );
+            }
 
-        this._lastRemovedKey = removedKey;
+            this._lastRemovedKey = removedKey;
+        }
 
         // Detect an ISP prefix rotation: the current preferred (non-deprecated) /64 changed.
         const preferred = addresses.filter((addr) => !addr.deprecated);
@@ -166,7 +173,7 @@ export class WanIpv6Maintainer {
         if (currentPrefix !== '') {
             if (this._lastPreferredPrefix !== '' && this._lastPreferredPrefix !== currentPrefix) {
                 Logger.getLogger().info(
-                    `Netdevice WAN: IPv6 prefix rotated ${this._lastPreferredPrefix}::/64 → ` +
+                    `Hostagent WAN: IPv6 prefix rotated ${this._lastPreferredPrefix}::/64 → ` +
                     `${currentPrefix}::/64 on ${wanInterface} (ISP reconnect) — NAT66 now masquerades to the new prefix`
                 );
             }
