@@ -1,7 +1,7 @@
 /**
  * Router-sim PD route applier (Pi-router epic — netns simulation harness, PD tier).
  *
- * Runs the REAL netdevice prefix-delegation route-installation path the KeaRunner uses,
+ * Runs the REAL hostagent prefix-delegation route-installation path the KeaRunner uses,
  * against a real kernel in the router netns — WITHOUT the Pi and WITHOUT sudo:
  *   parseKeaPdLeases(csv)  →  for each IA_PD prefix in the pool:
  *     ipInCidr(prefix, pool)  →  `ip -6 neigh show dev <iface>`  →
@@ -31,7 +31,7 @@ const require = createRequire(import.meta.url);
 
 const {deriveKeaPdLan, parseKeaPdLeases, parseNeighborLinkLocal, ipInCidr} =
     await import(resolve(here, '../../../core/dist/src/index.js'));
-const {routeReplaceV6} = require(resolve(here, '../../../netfilternft/index.js'));
+const {routeReplaceV6} = require(resolve(here, '../../../netfilter/index.js'));
 
 const csvPath = process.env.FF_PD_CSV;
 const iface = process.env.FF_PD_IFACE;
@@ -43,7 +43,7 @@ if (!csvPath || !iface || !ula) {
 }
 
 // deriveKeaPdLan gives the delegation pool (poolPrefix/poolPrefixLength) — the same
-// derivation the backend/netdevice do — so we only route prefixes carved from it.
+// derivation the backend/hostagent do — so we only route prefixes carved from it.
 const pdLan = deriveKeaPdLan(iface, ula, 3600);
 
 if (pdLan === null) {

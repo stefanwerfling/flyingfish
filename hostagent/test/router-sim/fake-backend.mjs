@@ -2,12 +2,12 @@
  * Router-sim Tier-3 fake backend/Hub (Pi-router epic — netns simulation harness).
  *
  * A minimal HTTP stub that serves the exact `/json/router/*` + `/json/registry/*` DTOs
- * the REAL netdevice reconcile loop (netdevice/dist/main.js) talks to, so the whole part
+ * the REAL hostagent reconcile loop (hostagent/dist/main.js) talks to, so the whole part
  * — PKI-less boot, Hub registration, udhcpc/dnsmasq/netfilter reconcile AND the report
  * POSTs — can run without the physical Pi and without the real backend/DB.
  *
  * Config responses are derived from the scenario via the real resolveNftablesRouterConfig
- * resolver (same shape the backend serves). Every report the netdevice sends back
+ * resolver (same shape the backend serves). Every report the hostagent sends back
  * (available-interfaces, wan-lease, dhcp-leases) + the registration are recorded into the
  * state file so the harness can assert the loop actually ran end-to-end.
  *

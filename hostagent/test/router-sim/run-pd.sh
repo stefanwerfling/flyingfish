@@ -2,7 +2,7 @@
 #
 # PD-sim — netns integration harness for the Pi-router PREFIX-DELEGATION route path.
 #
-# Proves the netdevice PD route-installation chain (the previously untested-against-a-
+# Proves the hostagent PD route-installation chain (the previously untested-against-a-
 # real-delegation part) end to end against a REAL kernel, rootless, WITHOUT the Pi:
 #
 #   router-ns (the datapath)              downstream-ns (a PD-requesting router)
@@ -18,7 +18,7 @@
 # rtnetlink route write — is the REAL production code (pd-route.mjs = KeaRunner path).
 #
 # Usage:   ./run-pd.sh          Exit 0 = all assertions passed.
-# Requires: ip (iproute2), node, and the built netfilternft addon (*.node + index.js).
+# Requires: ip (iproute2), node, and the built netfilter addon (*.node + index.js).
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -28,8 +28,8 @@ if [ "${FF_SIM_INNER:-}" != "1" ]; then
     for bin in ip node unshare; do
         command -v "$bin" >/dev/null 2>&1 || { echo "missing required tool: $bin" >&2; exit 3; }
     done
-    if [ ! -f "$HERE/../../../netfilternft/index.js" ] || ! compgen -G "$HERE/../../../netfilternft/"*.node >/dev/null; then
-        echo "netfilternft addon not built (run 'npm run build' in netfilternft/)" >&2
+    if [ ! -f "$HERE/../../../netfilter/index.js" ] || ! compgen -G "$HERE/../../../netfilter/"*.node >/dev/null; then
+        echo "netfilter addon not built (run 'npm run build' in netfilter/)" >&2
         exit 3
     fi
     if [ ! -f "$HERE/../../../core/dist/src/index.js" ]; then
@@ -75,7 +75,7 @@ pd_build_topology() {
     nse downstream ip link set ds0 up
     nse downstream ip -6 addr add "$DS_LL/64" dev ds0 scope link nodad
 
-    # router LAN: the ULA + link-local the netdevice ensureLanIpv6 assigns for a
+    # router LAN: the ULA + link-local the hostagent ensureLanIpv6 assigns for a
     # pd-server / nat66 LAN (RA is sourced from fe80::1; the ULA is the on-link /64).
     nse router ip link set lan0 up
     nse router ip -6 addr add "${LAN_ULA}" dev lan0 nodad

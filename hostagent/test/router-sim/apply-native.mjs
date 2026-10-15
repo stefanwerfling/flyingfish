@@ -1,16 +1,16 @@
 /**
  * Router-sim Tier-2 netfilter applier (Pi-router epic — netns simulation harness).
  *
- * Loads the REAL native addon `flyingfish_netfilternft` and calls its `applyRouter`,
+ * Loads the REAL native addon `flyingfish_netfilter` and calls its `applyRouter`,
  * so the actual Rust/rustables netlink code programs the nftables ruleset in the
- * router netns — the exact code the netdevice part runs in production (via
+ * router netns — the exact code the hostagent part runs in production (via
  * NetfilterApplier -> NftBindingLoader). The resolved config comes from the same
  * `resolveNftablesRouterConfig` resolver the backend serves.
  *
  * Run inside the router netns:  ip netns exec router node apply-native.mjs <scenario.json>
  *
- * Requires the addon to be built (netfilternft/*.node + index.js — `npm run build`
- * in netfilternft/, or extracted from the netdevice Docker build stage).
+ * Requires the addon to be built (netfilter/*.node + index.js — `npm run build`
+ * in netfilter/, or extracted from the hostagent Docker build stage).
  */
 import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
@@ -21,7 +21,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
 
 const {resolveNftablesRouterConfig} = await import(resolve(here, '../../../core/dist/src/inc/Router/NftablesRuleset.js'));
-const {applyRouter} = require(resolve(here, '../../../netfilternft/index.js'));
+const {applyRouter} = require(resolve(here, '../../../netfilter/index.js'));
 
 const scenarioPath = process.argv[2];
 

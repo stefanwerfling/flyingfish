@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # Router-sim topology library (Pi-router epic — netns simulation harness).
 #
-# Builds a rootless three-namespace router topology that mirrors the netdevice
+# Builds a rootless three-namespace router topology that mirrors the hostagent
 # datapath, WITHOUT the physical Raspberry Pi and WITHOUT sudo (runs inside a
 # `unshare --user --map-root-user --mount --net` userns where we are mapped root):
 #
@@ -107,7 +107,7 @@ sim_build_topology() {
     nse router ip link set lan0 up
     nse router ip link set lo up
     # LAN static IP == LanAddress.ensureLanAddress. Skipped in Tier 3, where the real
-    # netdevice assigns it itself (so the harness can verify ensureLanAddress ran).
+    # hostagent assigns it itself (so the harness can verify ensureLanAddress ran).
     [ "${SIM_SKIP_LAN_ADDR:-}" = 1 ] || nse router ip addr add "$LAN_ADDR/$LAN_PREFIX" dev lan0
 
     # client: link up; address via udhcpc from the router's dnsmasq
@@ -150,22 +150,22 @@ sim_router_wan_udhcpc() {
 
 # Apply the router netfilter config in the router netns. Two fidelity modes,
 # selected by FF_SIM_NETFILTER (auto|native|ruleset; default auto):
-#   native  — load the REAL flyingfish_netfilternft addon and call applyRouter()
+#   native  — load the REAL flyingfish_netfilter addon and call applyRouter()
 #             (the actual Rust/rustables netlink code; also sets the sysctls).
 #   ruleset — load the text from the REAL buildNftablesRuleset via `nft -f` + sysctls.
 # auto picks native when the addon is built, else falls back to ruleset (logged).
 SIM_NETFILTER_MODE=""
 sim_router_apply_netfilter() {
     local want="${FF_SIM_NETFILTER:-auto}"
-    local addon="$SIM_DIR/../../../netfilternft/index.js"
+    local addon="$SIM_DIR/../../../netfilter/index.js"
     local have_native=0
-    if [ -f "$addon" ] && compgen -G "$SIM_DIR/../../../netfilternft/*.node" >/dev/null; then
+    if [ -f "$addon" ] && compgen -G "$SIM_DIR/../../../netfilter/*.node" >/dev/null; then
         have_native=1
     fi
 
     if [ "$want" = native ] || { [ "$want" = auto ] && [ "$have_native" = 1 ]; }; then
         if [ "$have_native" != 1 ]; then
-            log "FF_SIM_NETFILTER=native but the addon is not built (run 'npm run build' in netfilternft/)"
+            log "FF_SIM_NETFILTER=native but the addon is not built (run 'npm run build' in netfilter/)"
             return 1
         fi
         SIM_NETFILTER_MODE=native

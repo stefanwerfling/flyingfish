@@ -2,7 +2,7 @@
  * Tests for the router netfilter config RESOLVER (Pi-router epic; per-LAN NAT for UI v2):
  * resolvePortForwards expands/validates inbound rules, and resolveNftablesRouterConfig
  * builds the per-LAN config from interface rows + NAT policy. The ruleset itself is
- * programmed by the native netfilter binding (flyingfish_netfilternft), not generated as
+ * programmed by the native netfilter binding (flyingfish_netfilter), not generated as
  * text here. Pure/data-level, network-free.
  */
 import {resolveNftablesRouterConfig, resolvePortForwards} from 'flyingfish_core';
@@ -15,8 +15,28 @@ describe('resolvePortForwards', () => {
         ]);
 
         expect(v4).toHaveLength(2);
-        expect(v4).toContainEqual({proto: 'tcp', family: 'ipv4', wanPort: 80, wanPortEnd: 0, targetType: 'host', host: '10.0.0.5', hostPort: 8080});
-        expect(v4).toContainEqual({proto: 'udp', family: 'ipv4', wanPort: 80, wanPortEnd: 0, targetType: 'host', host: '10.0.0.5', hostPort: 8080});
+        expect(v4).toContainEqual({proto: 'tcp', family: 'ipv4', wanPort: 80, wanPortEnd: 0, targetType: 'host', host: '10.0.0.5', hostPort: 8080, inInterface: ''});
+        expect(v4).toContainEqual({proto: 'udp', family: 'ipv4', wanPort: 80, wanPortEnd: 0, targetType: 'host', host: '10.0.0.5', hostPort: 8080, inInterface: ''});
+    });
+
+    test('an empty wan_interface stays a single unscoped entry (all interfaces / global WAN)', () => {
+        const out = resolvePortForwards([
+            {proto: 'tcp', wan_port: 80, family: 'ipv4', target_type: 'host', target_host: '10.0.0.5', target_port: 80, enabled: true}
+        ]);
+
+        expect(out).toHaveLength(1);
+        expect(out[0].inInterface).toBe('');
+    });
+
+    test('expands a comma-separated wan_interface list into one entry per interface × proto', () => {
+        const out = resolvePortForwards([
+            {proto: 'both', wan_port: 443, family: 'both', target_type: 'host', target_host: '10.0.0.5', target_port: 0, enabled: true, wan_interface: 'eno1, wlp6s0'}
+        ]);
+
+        // 2 protos × 2 interfaces = 4 concrete forwards
+        expect(out).toHaveLength(4);
+        expect(out).toContainEqual({proto: 'tcp', family: 'ipv4', wanPort: 443, wanPortEnd: 0, targetType: 'host', host: '10.0.0.5', hostPort: 443, inInterface: 'eno1'});
+        expect(out).toContainEqual({proto: 'udp', family: 'ipv4', wanPort: 443, wanPortEnd: 0, targetType: 'host', host: '10.0.0.5', hostPort: 443, inInterface: 'wlp6s0'});
     });
 
     test('a v6 target address yields family ipv6 even if the row says ipv4', () => {

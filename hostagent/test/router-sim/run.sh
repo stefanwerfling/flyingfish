@@ -64,7 +64,7 @@ main() {
     grep -q 'chain forward' "$RT/applied.nft"; assert "forward filter chain installed [$SIM_NETFILTER_MODE]" "$?"
     [ "$(nse router cat /proc/sys/net/ipv4/ip_forward)" = "1" ]; assert "net.ipv4.ip_forward=1 applied" "$?"
     if [ "$SIM_NETFILTER_MODE" = native ]; then
-        grep -q 'flyingfish-nat4' "$RT/applied.nft"; assert "real netfilternft addon programmed flyingfish tables" "$?"
+        grep -q 'flyingfish-nat4' "$RT/applied.nft"; assert "real netfilter addon programmed flyingfish tables" "$?"
     fi
 
     step "LAN DHCP server path (real buildDnsmasqConfig -> dnsmasq -> client udhcpc)"

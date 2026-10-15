@@ -1,7 +1,7 @@
 /**
  * Router-sim config generator (Pi-router epic — netns simulation harness).
  *
- * Drives the SAME pure builders the backend + netdevice use in production, so the
+ * Drives the SAME pure builders the backend + hostagent use in production, so the
  * simulation exercises the real config-generation path (not a hand-written stand-in):
  *   - resolveNftablesRouterConfig() : DB-shaped interface rows + NAT policy -> router DTO
  *   - buildNftablesRuleset()        : router DTO -> `nft -f`-loadable ruleset + sysctls
