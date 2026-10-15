@@ -19,6 +19,9 @@ import {AddRbacResourceUuid1790000000000} from '../../../inc/Db/MariaDb/migratio
 import {AddClusterGossipTombstone1790100000000} from '../../../inc/Db/MariaDb/migrations/1790100000000-AddClusterGossipTombstone.js';
 import {AddLocationJwtAuth1790200000000} from '../../../inc/Db/MariaDb/migrations/1790200000000-AddLocationJwtAuth.js';
 import {AddLogEntry1790300000000} from '../../../inc/Db/MariaDb/migrations/1790300000000-AddLogEntry.js';
+import {AddPortForwardWanInterface1790400000000} from '../../../inc/Db/MariaDb/migrations/1790400000000-AddPortForwardWanInterface.js';
+import {AddPortForwardTargetListen1790500000000} from '../../../inc/Db/MariaDb/migrations/1790500000000-AddPortForwardTargetListen.js';
+import {AddPluginConfig1790600000000} from '../../../inc/Db/MariaDb/migrations/1790600000000-AddPluginConfig.js';
 import {AddPkiTables1788500000000} from '../../../inc/Db/MariaDb/migrations/1788500000000-AddPkiTables.js';
 import {InitialSchema1787961600000} from '../../../inc/Db/MariaDb/migrations/1787961600000-InitialSchema.js';
 
@@ -66,7 +69,10 @@ export class DBLoader extends CoreDBLoader {
             AddRbacResourceUuid1790000000000,
             AddClusterGossipTombstone1790100000000,
             AddLocationJwtAuth1790200000000,
-            AddLogEntry1790300000000
+            AddLogEntry1790300000000,
+            AddPortForwardWanInterface1790400000000,
+            AddPortForwardTargetListen1790500000000,
+            AddPluginConfig1790600000000
         ];
     }
 
