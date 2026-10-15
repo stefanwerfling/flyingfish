@@ -68,7 +68,7 @@ mkdir -p "$CACHE_DIR"
 #
 # Format: "image-tag|dockerfile-path-relative-to-repo-root"
 OWN_IMAGES=(
-    "flyingfish:v1.1.19|Dockerfile"
+    "flyingfish:v1.1.20|Dockerfile"
     "flyingfish_nginxserver:v1.1.19|nginxserver/Dockerfile"
     "flyingfish_himip:v1.1.19|himhip/Dockerfile"
     "flyingfish_hostagent:v1.1.19|hostagent/Dockerfile"

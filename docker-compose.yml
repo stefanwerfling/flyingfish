@@ -29,7 +29,7 @@ services:
 
 
   flyingfish:
-    image: flyingfish:v1.1.19
+    image: flyingfish:v1.1.20
     build:
       context: ./
       dockerfile: Dockerfile
