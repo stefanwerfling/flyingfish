@@ -4,7 +4,7 @@ import {ChildProcess, execFile, spawn} from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import {NetfilterNativeBinding, NftBindingLoader} from '../Netfilter/NftBindingLoader.js';
+import {loadNetfilterBinding, NetfilterNativeBinding} from 'flyingfish_netfilter/loader.mjs';
 
 /**
  * A pd-server LAN as the reconcile loop knows it (interface + its link ULA + the delegated
@@ -45,7 +45,7 @@ function runIp(args: string[]): Promise<{ok: boolean; stdout: string;}> {
  * memfile lease database, and for each delegated prefix (IA_PD) resolves the requesting
  * router's link-local next-hop from the neighbour table (by the lease's MAC) and installs
  * `ip -6 route <prefix> via <link-local> dev <iface>` via execFile (array args, no shell).
- * Stale routes are removed when their lease is gone. Runs in the netdevice (NET_ADMIN,
+ * Stale routes are removed when their lease is gone. Runs in the hostagent (NET_ADMIN,
  * host-net) container; real PD is only verifiable against a PD-capable downstream router.
  */
 export class KeaRunner {
@@ -77,7 +77,7 @@ export class KeaRunner {
      * Native rtnetlink binding for route add/del (loaded once); falls back to `ip` via
      * execFile when the addon or its route methods are unavailable.
      */
-    private readonly _binding: NetfilterNativeBinding | null = NftBindingLoader.load();
+    private readonly _binding: NetfilterNativeBinding | null = loadNetfilterBinding();
 
     /**
      * Reconcile the running Kea to the given pd-server LAN set: (re)start it when the set
@@ -144,7 +144,7 @@ export class KeaRunner {
 
                 return true;
             } catch (error) {
-                Logger.getLogger().warn(`Netdevice PD: native route add failed for ${prefix}/${len}`, error);
+                Logger.getLogger().warn(`Hostagent PD: native route add failed for ${prefix}/${len}`, error);
 
                 return false;
             }
@@ -204,11 +204,11 @@ export class KeaRunner {
         });
 
         this._process.on('error', (error: Error): void => {
-            Logger.getLogger().error('Netdevice PD: kea-dhcp6 failed to start', error);
+            Logger.getLogger().error('Hostagent PD: kea-dhcp6 failed to start', error);
         });
 
         this._process.on('close', (code: number | null): void => {
-            Logger.getLogger().warn(`Netdevice PD: kea-dhcp6 exited (code ${code}); restarting in 5s`);
+            Logger.getLogger().warn(`Hostagent PD: kea-dhcp6 exited (code ${code}); restarting in 5s`);
             this._process = null;
             this._currentKey = '';
             setTimeout((): void => this._restart(this._lans), 5000).unref();
@@ -223,7 +223,7 @@ export class KeaRunner {
             });
         }
 
-        Logger.getLogger().info(`Netdevice PD: kea-dhcp6 delegating on ${pdLans.map((lan) => lan.interface).join(', ')}`);
+        Logger.getLogger().info(`Hostagent PD: kea-dhcp6 delegating on ${pdLans.map((lan) => lan.interface).join(', ')}`);
     }
 
     /**
@@ -272,7 +272,7 @@ export class KeaRunner {
 
             if (await this._routeReplace(lease.prefix, lease.prefixLength, nextHop, lan.interface)) {
                 this._routes.set(routeKey, {prefix: lease.prefix, len: lease.prefixLength, via: nextHop, dev: lan.interface, lastSeen: now});
-                Logger.getLogger().info(`Netdevice PD: routed ${routeKey} via ${nextHop} dev ${lan.interface}`);
+                Logger.getLogger().info(`Hostagent PD: routed ${routeKey} via ${nextHop} dev ${lan.interface}`);
             }
         }
 
@@ -282,7 +282,7 @@ export class KeaRunner {
             if (!desired.has(routeKey) && (now - route.lastSeen) > KeaRunner.ROUTE_GRACE_MS) {
                 await this._routeDel(route.prefix, route.len, route.dev);
                 this._routes.delete(routeKey);
-                Logger.getLogger().info(`Netdevice PD: removed stale route ${routeKey} (lease gone > grace window)`);
+                Logger.getLogger().info(`Hostagent PD: removed stale route ${routeKey} (lease gone > grace window)`);
             }
         }
     }
