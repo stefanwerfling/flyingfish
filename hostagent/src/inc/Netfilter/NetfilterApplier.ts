@@ -4,7 +4,7 @@ import {NetfilterNativeBinding, NftBindingLoader} from './NftBindingLoader.js';
 
 /**
  * Applies the resolved router config to the HOST network (Pi-router epic, Phase 2b)
- * via the native netfilter binding (`flyingfish_netfilternft`, Rust/rustables): the
+ * via the native netfilter binding (`flyingfish_netfilter`, Rust/rustables): the
  * binding programs the nftables ruleset over netlink + sets the forwarding sysctls.
  * Runs in the netfilter part's privileged (NET_ADMIN, host-net) container.
  *
@@ -16,7 +16,7 @@ export class NetfilterApplier {
     private readonly _binding: NetfilterNativeBinding | null;
 
     /**
-     * @param binding - the native binding (defaults to the loaded `flyingfish_netfilternft`)
+     * @param binding - the native binding (defaults to the loaded `flyingfish_netfilter`)
      */
     public constructor(binding?: NetfilterNativeBinding | null) {
         this._binding = binding === undefined ? NftBindingLoader.load() : binding;

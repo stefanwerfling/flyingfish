@@ -32,7 +32,6 @@ import {LanConfigClient} from './inc/Lan/LanConfigClient.js';
 import {HostInterfaceScanner} from './inc/Discovery/HostInterfaceScanner.js';
 import {InterfaceReporter} from './inc/Discovery/InterfaceReporter.js';
 import {NetfilterApplier} from './inc/Netfilter/NetfilterApplier.js';
-import {NftMssClamp} from './inc/Netfilter/NftMssClamp.js';
 import {NetfilterConfigClient} from './inc/Netfilter/NetfilterConfigClient.js';
 
 
@@ -169,9 +168,6 @@ import {NetfilterConfigClient} from './inc/Netfilter/NetfilterConfigClient.js';
         const hostMetricsCollector = new HostMetricsCollector();
         const netfilterClient = new NetfilterConfigClient(tConfig.registry.url, tConfig.registry.secret);
         const netfilterApplier = new NetfilterApplier();
-        // Static TCP MSS clamp (PMTUD black-hole fix). Separate from the native binding's
-        // per-config ruleset: it is config-independent and rustables can't express it.
-        const mssClamp = new NftMssClamp();
         const intervalMs = tConfig.hostagent?.reconcileIntervalMs ?? Config.DEFAULT_RECONCILE_INTERVAL_MS;
 
         if (!netfilterApplier.isAvailable()) {
@@ -330,10 +326,6 @@ import {NetfilterConfigClient} from './inc/Netfilter/NetfilterConfigClient.js';
         // Netfilter (absorbed from the former ff-netfilter part): pull the resolved
         // router config + program the host nftables ruleset via the native binding.
         const reconcileNetfilter = async(): Promise<void> => {
-            // Keep the static MSS-clamp tables in place (self-heals if ever flushed); this
-            // is independent of the pull below, so it runs even when no config comes back.
-            await mssClamp.ensure();
-
             const config = await netfilterClient.fetchConfig();
 
             if (config === null) {

@@ -1,13 +1,13 @@
 {
-  "name": "flyingfish_netfilternft",
+  "name": "flyingfish_netfilter",
   "version": "0.1.0",
-  "description": "FlyingFish netfilter router — native nftables binding (rustables)",
+  "description": "FlyingFish netfilter router — native nftables binding (own netlink library)",
   "main": "index.js",
   "types": "index.d.ts",
   "license": "GPL-3.0-or-later",
   "author": "Stefan Werfling",
   "napi": {
-    "name": "netfilternft",
+    "name": "netfilter",
     "triples": {
       "defaults": true,
       "additional": [

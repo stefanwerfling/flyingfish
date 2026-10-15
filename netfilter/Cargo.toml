@@ -1,0 +1,32 @@
+[package]
+name = "flyingfish-netfilter"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "FlyingFish's own nftables-over-netlink library + native router addon (own-nftables-lib epic; replaces rustables)"
+publish = false
+
+[lib]
+# cdylib = the napi addon; rlib so local `cargo test` / `cargo run --example` work against the
+# real kernel in a rootless `unshare -rn` netns. The pure modules (netlink/nft/router/socket)
+# never touch napi, so build/test them with `--no-default-features`.
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = ["napi"]
+# The napi addon surface (apply_router + the rtnetlink route helpers). Off → a pure Rust lib.
+napi = ["dep:napi", "dep:napi-derive", "dep:rtnetlink", "dep:tokio", "dep:futures"]
+
+[dependencies]
+libc = "0.2"
+napi = { version = "2", default-features = false, features = ["napi9"], optional = true }
+napi-derive = { version = "2", optional = true }
+rtnetlink = { version = "0.14", optional = true }
+tokio = { version = "1", features = ["rt", "net", "time"], optional = true }
+futures = { version = "0.3", optional = true }
+
+[build-dependencies]
+napi-build = "2"
+
+[profile.release]
+lto = true

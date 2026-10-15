@@ -48,3 +48,7 @@ letsencrypt
 # Misc
 .mcp.json
 .claude
+netfilter/target
+netfilter/*.node
+netfilter/index.js
+netfilter/index.d.ts

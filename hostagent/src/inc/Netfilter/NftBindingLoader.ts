@@ -4,7 +4,7 @@ import {Logger} from '@stefanwerfling/figtree';
 const require = createRequire(import.meta.url);
 
 /**
- * The native netfilter binding (`flyingfish_netfilternft`, Rust/rustables): programs the
+ * The native netfilter binding (`flyingfish_netfilter`, Rust/rustables): programs the
  * host nftables ruleset over netlink + sets the forwarding sysctls from the resolved
  * router config (Pi-router epic, Phase 2). Requires CAP_NET_ADMIN + the host network
  * namespace.
@@ -25,6 +25,8 @@ export type NetfilterNativeForward = {
     targetType: string;
     host: string;
     hostPort: number;
+    // The ingress interface the rule is scoped to; empty = the global WAN / all interfaces.
+    inInterface: string;
 };
 
 export type NetfilterNativeBinding = {
@@ -48,17 +50,17 @@ export class NftBindingLoader {
      */
     public static load(): NetfilterNativeBinding | null {
         try {
-            const addon = require('flyingfish_netfilternft') as Partial<NetfilterNativeBinding>;
+            const addon = require('flyingfish_netfilter') as Partial<NetfilterNativeBinding>;
 
             if (typeof addon.applyRouter !== 'function') {
-                Logger.getLogger().error('netfilter: flyingfish_netfilternft exposes no applyRouter');
+                Logger.getLogger().error('netfilter: flyingfish_netfilter exposes no applyRouter');
 
                 return null;
             }
 
             return addon as NetfilterNativeBinding;
         } catch (error) {
-            Logger.getLogger().error('netfilter: the native binding (flyingfish_netfilternft) could not be loaded', error);
+            Logger.getLogger().error('netfilter: the native binding (flyingfish_netfilter) could not be loaded', error);
 
             return null;
         }

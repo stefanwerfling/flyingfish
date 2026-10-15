@@ -91,7 +91,8 @@ export class NetfilterConfigClient {
                 wanPortEnd: typeof entry.wanPortEnd === 'number' ? entry.wanPortEnd : 0,
                 targetType: (entry.targetType === 'router' ? 'router' : 'host') as 'host' | 'router',
                 host: typeof entry.host === 'string' ? entry.host : '',
-                hostPort: typeof entry.hostPort === 'number' ? entry.hostPort : 0
+                hostPort: typeof entry.hostPort === 'number' ? entry.hostPort : 0,
+                inInterface: typeof entry.inInterface === 'string' ? entry.inInterface : ''
             }))
             .filter((forward) => forward.wanPort > 0 && (forward.targetType === 'router' || forward.host !== ''));
 
