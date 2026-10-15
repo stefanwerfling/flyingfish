@@ -29,7 +29,7 @@ services:
 
 
   flyingfish:
-    image: flyingfish:v1.1.13
+    image: flyingfish:v1.1.19
     build:
       context: ./
       dockerfile: Dockerfile
@@ -113,7 +113,7 @@ services:
       - "--envargs=1"
 
   nginxserver:
-    image: flyingfish_nginxserver:v1.1.13
+    image: flyingfish_nginxserver:v1.1.19
     build:
       context: ./
       dockerfile: ./nginxserver/Dockerfile
@@ -165,18 +165,21 @@ services:
       pkiserver:
         condition: service_started
 
-  netdevice:
-    image: flyingfish_netdevice:v1.1.13
+  hostagent:
+    image: flyingfish_hostagent:v1.1.19
     build:
       context: ./
-      dockerfile: ./netdevice/Dockerfile
+      dockerfile: ./hostagent/Dockerfile
       args:
         NPM_REGISTRY: ${NPM_REGISTRY_INTERN}
-    container_name: flyingfish_netdevice
+    container_name: flyingfish_hostagent
     volumes:
       - flyingfish:/var/lib/flyingfish:ro
-      - flyingfishNetdevicePki:/var/lib/flyingfish-pki
+      - flyingfishHostagentPki:/var/lib/flyingfish-pki
       - flyingfishPkiBootstrap:/var/lib/flyingfish-pki-bootstrap
+      # Read-only host root so the host-metrics collector can measure real disk usage
+      # (/proc + /sys are already the host's via network_mode: host).
+      - /:/hostfs:ro
     environment:
       FLYINGFISH_LOGGING_LEVEL: "${LOGGING_LEVEL}"
       FLYINGFISH_REGISTRY_SECRET: "${REGISTRY_SECRET}"
@@ -203,7 +206,7 @@ services:
 
 
   sshremote:
-    image: flyingfish_ssh:v1.1.13
+    image: flyingfish_ssh:v1.1.19
     build:
       context: ./
       dockerfile: ./sshserver/Dockerfile
@@ -262,7 +265,7 @@ services:
         condition: service_started
 
   ddnsserver:
-    image: flyingfish_ddns:v1.1.13
+    image: flyingfish_ddns:v1.1.19
     build:
       context: ./
       dockerfile: ./ddnsserver/Dockerfile
@@ -322,7 +325,7 @@ services:
 #      - "--envargs=1"
 
   dnsserver:
-    image: flyingfish_dns:v1.1.13
+    image: flyingfish_dns:v1.1.19
     build:
       context: ./
       dockerfile: ./dnsserver/Dockerfile
@@ -378,7 +381,7 @@ services:
         condition: service_started
 
   pkiserver:
-    image: flyingfish_pki:v1.1.13
+    image: flyingfish_pki:v1.1.19
     build:
       context: ./
       dockerfile: ./pkiserver/Dockerfile
@@ -430,7 +433,7 @@ services:
         condition: service_healthy
 
   clusterserver:
-    image: flyingfish_cluster:v1.1.13
+    image: flyingfish_cluster:v1.1.19
     build:
       context: ./
       dockerfile: ./clusterserver/Dockerfile
@@ -611,7 +614,7 @@ volumes:
     driver: local
   flyingfishDatapathPki:
     driver: local
-  flyingfishNetdevicePki:
+  flyingfishHostagentPki:
     driver: local
   flyingfishPkiBootstrap:
     driver: local

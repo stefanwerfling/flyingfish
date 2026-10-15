@@ -68,15 +68,15 @@ mkdir -p "$CACHE_DIR"
 #
 # Format: "image-tag|dockerfile-path-relative-to-repo-root"
 OWN_IMAGES=(
-    "flyingfish:v1.1.13|Dockerfile"
-    "flyingfish_nginxserver:v1.1.13|nginxserver/Dockerfile"
-    "flyingfish_himip:v1.1.13|himhip/Dockerfile"
-    "flyingfish_netdevice:v1.1.13|netdevice/Dockerfile"
-    "flyingfish_ssh:v1.1.13|sshserver/Dockerfile"
-    "flyingfish_ddns:v1.1.13|ddnsserver/Dockerfile"
-    "flyingfish_dns:v1.1.13|dnsserver/Dockerfile"
-    "flyingfish_pki:v1.1.13|pkiserver/Dockerfile"
-    "flyingfish_cluster:v1.1.13|clusterserver/Dockerfile"
+    "flyingfish:v1.1.19|Dockerfile"
+    "flyingfish_nginxserver:v1.1.19|nginxserver/Dockerfile"
+    "flyingfish_himip:v1.1.19|himhip/Dockerfile"
+    "flyingfish_hostagent:v1.1.19|hostagent/Dockerfile"
+    "flyingfish_ssh:v1.1.19|sshserver/Dockerfile"
+    "flyingfish_ddns:v1.1.19|ddnsserver/Dockerfile"
+    "flyingfish_dns:v1.1.19|dnsserver/Dockerfile"
+    "flyingfish_pki:v1.1.19|pkiserver/Dockerfile"
+    "flyingfish_cluster:v1.1.19|clusterserver/Dockerfile"
 )
 
 # Registry images pulled (not built) for arm64 and baked into the same tarball.
@@ -84,7 +84,7 @@ REGISTRY_IMAGES=(
     "mariadb:lts"
 )
 
-# `netfilter`/`netdevice` Dockerfiles take an NPM_REGISTRY build-arg (private
+# `netfilter`/`hostagent` Dockerfiles take an NPM_REGISTRY build-arg (private
 # proxy). Pass it through from the environment if set; empty is fine for the
 # public registry.
 NPM_REGISTRY_ARG="${NPM_REGISTRY_INTERN:-}"
