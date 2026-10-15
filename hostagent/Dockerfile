@@ -40,13 +40,13 @@ RUN cd schemas && npm run build \
     && cd ../core && npm run build
 
 # Build the native nftables addon for THIS image's platform (napi targets the host
-# triple, so `docker buildx --platform` produces the right .node per arch). The cargo
-# registry/git + the crate `target` dir are BuildKit cache mounts, so a rebuild only
-# recompiles changed crates (the .node itself is written to the crate root, so it still
-# lands in the image layer — `target` is a cache mount and never committed).
+# triple, so `docker buildx --platform` produces the right .node per arch). Only the cargo
+# registry/git are cache mounts (crate downloads). The crate `target/` is intentionally NOT
+# cached: `napi build` only (re)emits the `index.js` loader when cargo actually compiles —
+# a fully-cached no-op build skips the JS generation and ships a .node with no loader. The
+# dep tree is small (no rustables/bindgen), so a fresh compile is cheap and always correct.
 RUN --mount=type=cache,target=/root/.cargo/registry \
     --mount=type=cache,target=/root/.cargo/git \
-    --mount=type=cache,target=/opt/flyingfish/netfilter/target \
     curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal \
     && . /root/.cargo/env \
     && (cd /opt/flyingfish/netfilter && npm run build) \
