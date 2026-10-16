@@ -2,6 +2,7 @@ import {Request, Response} from 'express';
 import {TLSSocket} from 'tls';
 import {DefaultRouteCheckUserLogin} from '@stefanwerfling/figtree';
 import {ServiceAuth} from 'flyingfish_core';
+import {StatusCodes} from 'flyingfish_schemas';
 import {FlyingFishConfig} from '../Config/FlyingFishConfig.js';
 import {FlyingFishRouteCheckUserLogin} from './FlyingFishRouteCheckUserLogin.js';
 import {PkiTrust} from '../Hub/PkiTrust.js';
@@ -95,3 +96,26 @@ export const FlyingFishRouteCheckServiceOrUserLogin: DefaultRouteCheckUserLogin 
 
     return FlyingFishRouteCheckUserLogin(request, response);
 };
+
+/** Service-only route authentication, excluding browser sessions. */
+export class FlyingFishServiceAuth {
+
+    /**
+     * Require a trusted service identity without accepting browser sessions.
+     * @param request - the incoming request
+     * @param response - the denial response
+     */
+    public static async checkLogin(request: Request, response: Response): Promise<boolean> {
+        if (await isServiceAuthenticated(request)) {
+            return true;
+        }
+
+        response.status(200).json({statusCode: StatusCodes.UNAUTHORIZED});
+
+        return false;
+    }
+
+}
+
+/** Figtree route guard for service-only endpoints. */
+export const FlyingFishRouteCheckServiceLogin: DefaultRouteCheckUserLogin = FlyingFishServiceAuth.checkLogin;

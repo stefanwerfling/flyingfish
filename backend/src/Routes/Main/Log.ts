@@ -1,3 +1,4 @@
+import {Right} from '../../Application/ACL/Right.js';
 import {Router} from 'express';
 import {DefaultRoute, Logger} from '@stefanwerfling/figtree';
 import {LogEntryDB, LogEntryServiceDB} from 'flyingfish_core';
@@ -13,7 +14,7 @@ import {
     SchemaLogQueryResponse,
     StatusCodes
 } from 'flyingfish_schemas';
-import {FlyingFishRouteCheckServiceOrUserLogin} from '../../Application/Server/FlyingFishRouteCheckServiceOrUserLogin.js';
+import {FlyingFishRouteCheckServiceLogin} from '../../Application/Server/FlyingFishRouteCheckServiceOrUserLogin.js';
 import {FlyingFishRouteCheckUserLogin} from '../../Application/Server/FlyingFishRouteCheckUserLogin.js';
 import {LogStreamHub} from '../../inc/Log/LogStreamHub.js';
 
@@ -58,7 +59,7 @@ export class Log extends DefaultRoute {
     public override getExpressRouter(): Router {
         this._post(
             '/json/logs/ingest',
-            FlyingFishRouteCheckServiceOrUserLogin,
+            FlyingFishRouteCheckServiceLogin,
             async(_req, _res, data): Promise<LogIngestResponse> => {
                 const body = data.body!;
 
@@ -107,6 +108,7 @@ export class Log extends DefaultRoute {
             },
             {
                 description: 'Query the central log store (filter by area/level/text/time, newest first)',
+                aclRight: Right.logs_read,
                 bodySchema: SchemaLogQueryRequest,
                 responseBodySchema: SchemaLogQueryResponse
             }
@@ -122,6 +124,7 @@ export class Log extends DefaultRoute {
             },
             {
                 description: 'List the distinct component areas present in the log store (for the UI filter)',
+                aclRight: Right.logs_read,
                 responseBodySchema: SchemaLogAreasResponse
             }
         );

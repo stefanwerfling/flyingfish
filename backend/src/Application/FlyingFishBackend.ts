@@ -1,4 +1,6 @@
-import {BackendApp, Logger, MariaDBService, PluginService} from '@stefanwerfling/figtree';
+import {LogEndpointLoader} from './Routes/LogEndpointLoader.js';
+import {FlyingFishACLController} from './ACL/FlyingFishACLController.js';
+import {ACL, BackendApp, Logger, MariaDBService, PluginService} from '@stefanwerfling/figtree';
 import {ConfigOptions, DefaultArgs, SchemaDefaultArgs} from 'figtree-schemas';
 import {DbLogTransport, PluginServiceNames} from 'flyingfish_core';
 import os from 'os';
@@ -87,6 +89,7 @@ export class FlyingFishBackend extends BackendApp<DefaultArgs, ConfigOptions> {
         // this, core reads an unseated plain Config (null) and falls back to
         // /var/log/flyingfish.
         CoreConfigBridge.seat();
+        ACL.getInstance().addController(new FlyingFishACLController());
 
         // Feed the Hub's OWN logs into the central Log-Center store (area 'backend') so they
         // appear in the log UI next to the pushed part logs. Direct DB transport (no HTTP
@@ -152,7 +155,7 @@ export class FlyingFishBackend extends BackendApp<DefaultArgs, ConfigOptions> {
 
         // HTTP server with the FlyingFish in-memory session store (Redis was
         // removed; all inter-service IPC now runs over HTTP).
-        this._serviceManager.add(new FlyingFishHttpService(RouteLoader));
+        this._serviceManager.add(new FlyingFishHttpService(RouteLoader, undefined, undefined, {loader: LogEndpointLoader}));
 
         // NginxService keeps its singleton (the nginx reload route +
         // SslCertService call reload() on demand).

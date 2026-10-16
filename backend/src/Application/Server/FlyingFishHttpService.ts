@@ -59,6 +59,7 @@ export class FlyingFishHttpService extends HttpService {
      * base recreates and re-listens (no-op on the initial start).
      */
     public override async start(): Promise<void> {
+        await this.getWebSocketServer()?.stop();
         this._releaseServer();
         await super.start();
     }
