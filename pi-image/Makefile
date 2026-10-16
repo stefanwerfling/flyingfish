@@ -27,7 +27,7 @@ RPI_IMG_URL    ?= https://downloads.raspberrypi.com/raspios_lite_arm64_latest
 # Extra rootfs space (MB) for Docker + all baked FlyingFish images.
 EXTRA_MB       ?= 8192
 
-# Optional private npm proxy passed to the netfilter/netdevice image builds.
+# Optional private npm proxy passed to the netfilter/hostagent image builds.
 NPM_REGISTRY_INTERN ?=
 
 .PHONY: image flash clean distclean shellcheck

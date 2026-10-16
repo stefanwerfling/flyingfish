@@ -1,6 +1,6 @@
 import {BaseHttpServer} from '@stefanwerfling/figtree';
 import {NetworkInterfaceServiceDB, SystemConfigServiceDB, WanLeaseServiceDB} from 'flyingfish_core';
-import {HimHIP} from '../HimHIP/HimHIP.js';
+import {HostInfoStore} from '../HostInfo/HostInfoStore.js';
 
 /**
  * NodeTargetResolver
@@ -12,7 +12,7 @@ import {HimHIP} from '../HimHIP/HimHIP.js';
  * Resolution order:
  *  1. `SystemConfig.target_ip` override, when set (non-empty).
  *  2. Otherwise by mode:
- *     - `attach`: the host default-route IP reported by netdevice (`HimHIP.hostip`).
+ *     - `attach`: the host default-route IP reported by hostagent (`HostInfoStore.hostip`).
  *     - `router`: the first enabled LAN interface's static IPv4, else the WAN lease IPv4,
  *       else the host default-route IP.
  *
@@ -34,7 +34,7 @@ export class NodeTargetResolver {
                 return override;
             }
 
-            const hostip = HimHIP.getData()?.hostip ?? '';
+            const hostip = HostInfoStore.getData()?.hostip ?? '';
 
             if (config.mode === 'router') {
                 const lans = await NetworkInterfaceServiceDB.getInstance().findByRole('lan');
@@ -63,7 +63,7 @@ export class NodeTargetResolver {
     /**
      * Point the HTTP→HTTPS redirect host at the resolved node target IP. No-op when the
      * target is not resolvable yet (keeps the previous host). Called on host-fact updates
-     * (HimHIP) and after a system-config change.
+     * (HostInfoStore) and after a system-config change.
      * @returns {Promise<void>}
      */
     public static async applyToRedirectHost(): Promise<void> {

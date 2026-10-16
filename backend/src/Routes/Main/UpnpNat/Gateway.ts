@@ -1,5 +1,5 @@
 import {StatusCodes, UpnpNatCurrentGatwayInfoResponse} from 'flyingfish_schemas';
-import {HimHIP} from '../../../inc/HimHIP/HimHIP.js';
+import {HostInfoStore} from '../../../inc/HostInfo/HostInfoStore.js';
 
 /**
  * Gateway
@@ -10,15 +10,15 @@ export class Gateway {
      * getCurrentGatewayInfo
      */
     public static async getCurrentGatewayInfo(): Promise<UpnpNatCurrentGatwayInfoResponse> {
-        const himhip = HimHIP.getData();
+        const hostInfo = HostInfoStore.getData();
 
-        if (himhip !== null) {
+        if (hostInfo !== null) {
             return {
                 statusCode: StatusCodes.OK,
                 data: {
-                    gatway_address: himhip.gateway,
-                    gatwaymac_address: himhip.gatewaymac,
-                    client_address: himhip.hostip
+                    gatway_address: hostInfo.gateway,
+                    gatwaymac_address: hostInfo.gatewaymac,
+                    client_address: hostInfo.hostip
                 }
             };
         }

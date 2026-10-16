@@ -21,12 +21,31 @@ export class QuicStreamDuplex implements ClusterByteDuplex {
 
     private _closed = false;
 
+    private readonly _closeWaiters: (() => void)[] = [];
+
     /**
      * @param peer - the authenticated native QUIC peer
      */
     public constructor(peer: QuicNativePeer) {
         this._peer = peer;
         this._pump().catch((): void => undefined);
+    }
+
+    /**
+     * Resolve once the underlying stream has ended (peer closed / errored), or
+     * immediately if it already has. Used by the one-port bootstrap accept side to
+     * keep the connection alive until the dialer closes — the dialer only closes
+     * after it has read our HELLO, so this guarantees our HELLO was delivered before
+     * we tear the (abruptly-closing) QUIC connection down.
+     */
+    public whenClosed(): Promise<void> {
+        if (this._closed) {
+            return Promise.resolve();
+        }
+
+        return new Promise<void>((resolve): void => {
+            this._closeWaiters.push(resolve);
+        });
     }
 
     /**
@@ -119,6 +138,10 @@ export class QuicStreamDuplex implements ClusterByteDuplex {
 
             if (this._closeHandler !== null) {
                 this._closeHandler();
+            }
+
+            while (this._closeWaiters.length > 0) {
+                this._closeWaiters.shift()?.();
             }
         }
     }

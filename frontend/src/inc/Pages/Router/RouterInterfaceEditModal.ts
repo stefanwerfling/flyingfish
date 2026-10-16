@@ -4,7 +4,7 @@ import {FfrField, FfrInput, FfrModal, FfrSection, FfrSelect, FfrSwitch} from '..
  * RouterInterfaceEditModal — add/edit a network interface (Pi-router epic): its MAC (stable
  * identity), OS name, router role, IPv4 addressing and per-LAN NAT/IPv6 mode. Rendered in
  * the FlyingFish `.ffr` design language (see {@link FfrModal}). The detected-NIC picker is
- * fed from the live host NIC list the netdevice part reports; choosing one autofills MAC +
+ * fed from the live host NIC list the hostagent part reports; choosing one autofills MAC +
  * name.
  */
 export class RouterInterfaceEditModal {

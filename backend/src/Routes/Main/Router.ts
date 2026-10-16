@@ -10,6 +10,7 @@ import {
     NatPolicyServiceDB,
     NetworkInterfaceDB,
     NetworkInterfaceServiceDB,
+    NginxListenServiceDB,
     PortForwardDB,
     PortForwardServiceDB,
     resolveNftablesRouterConfig,
@@ -26,7 +27,7 @@ import {
     SchemaDefaultReturn,
     SchemaDhcpLeasesReport,
     SchemaDhcpServerConfigEntry,
-    SchemaHimHIPData,
+    SchemaHostInfo,
     SchemaNatPolicyEntry,
     SchemaNetworkInterfaceEntry,
     SchemaPortForwardEntry,
@@ -38,12 +39,13 @@ import {
     StatusCodes
 } from 'flyingfish_schemas';
 import {FlyingFishRouteCheckServiceOrUserLogin} from '../../Application/Server/FlyingFishRouteCheckServiceOrUserLogin.js';
-import {HimHIP} from '../../inc/HimHIP/HimHIP.js';
+import {FlyingFishConfig} from '../../Application/Config/FlyingFishConfig.js';
+import {HostInfoStore} from '../../inc/HostInfo/HostInfoStore.js';
 import {requirePermission} from '../../Application/Server/FlyingFishRouteCheckPermission.js';
 
 /**
- * In-memory store of the live host NICs the netdevice part last reported (interface
- * discovery). Ephemeral — not persisted; repopulated on each netdevice reconcile so a
+ * In-memory store of the live host NICs the hostagent part last reported (interface
+ * discovery). Ephemeral — not persisted; repopulated on each hostagent reconcile so a
  * hot-plugged USB NIC appears in the management UI's select box within one interval.
  */
 const availableInterfaces: {value: AvailableInterface[]} = {value: []};
@@ -170,6 +172,8 @@ export class Router extends DefaultRoute {
                         target_type: entry.target_type,
                         target_host: entry.target_host,
                         target_port: entry.target_port,
+                        target_listen_id: entry.target_listen_id,
+                        wan_interface: entry.wan_interface,
                         enabled: entry.enabled,
                         description: entry.description
                     }))
@@ -258,8 +262,12 @@ export class Router extends DefaultRoute {
             entity.wan_port_end = body.wan_port_end ?? 0;
             entity.family = body.family;
             entity.target_type = body.target_type;
-            entity.target_host = body.target_host ?? '';
-            entity.target_port = body.target_port ?? 0;
+            entity.target_listen_id = body.target_listen_id ?? 0;
+            // A listen-target forward resolves its host/port from the listen at config time;
+            // null out the manual fields so a stale pair can't linger.
+            entity.target_host = entity.target_listen_id > 0 ? '' : (body.target_host ?? '');
+            entity.target_port = entity.target_listen_id > 0 ? 0 : (body.target_port ?? 0);
+            entity.wan_interface = body.wan_interface ?? '';
             entity.enabled = body.enabled;
             entity.description = body.description ?? '';
             await PortForwardServiceDB.getInstance().save(entity);
@@ -273,14 +281,14 @@ export class Router extends DefaultRoute {
             return {statusCode: StatusCodes.OK};
         }, {description: 'Delete a port-forwarding / inbound firewall rule', bodySchema: SchemaRouterIdRequest, responseBodySchema: SchemaDefaultReturn});
 
-        // Interface discovery: the netdevice part (host-net) reports the live host NICs
+        // Interface discovery: the hostagent part (host-net) reports the live host NICs
         // here on its reconcile loop, so the management UI can offer a NIC select box.
         // ServiceOrUserLogin: the part authenticates with the registry secret / mTLS.
         this._post('/json/router/available-interfaces', FlyingFishRouteCheckServiceOrUserLogin, async(_req, _res, data): Promise<DefaultReturn> => {
             availableInterfaces.value = data.body!.interfaces;
 
             return {statusCode: StatusCodes.OK};
-        }, {description: 'netdevice reports the live host NICs (interface discovery)', bodySchema: SchemaAvailableInterfacesReport, responseBodySchema: SchemaDefaultReturn});
+        }, {description: 'hostagent reports the live host NICs (interface discovery)', bodySchema: SchemaAvailableInterfacesReport, responseBodySchema: SchemaDefaultReturn});
 
         // The resolved netfilter config the ff-netfilter part pulls (it builds + applies
         // the nftables ruleset from this). ServiceOrUserLogin: the part authenticates
@@ -293,6 +301,55 @@ export class Router extends DefaultRoute {
                 const policy = await NatPolicyServiceDB.getInstance().get();
                 const forwards = await PortForwardServiceDB.getInstance().findAllRules();
 
+                // The nginx container's docker-internal IP (from the remote-agent URL), so a
+                // listen-target forward DNATs straight to the stream listener over the docker
+                // bridge — no host port publishing. Falls back to loopback when nginx is local.
+                const remoteUrl = FlyingFishConfig.getInstance().get()?.nginx?.remote_url ?? '';
+                let nginxIp = '127.0.0.1';
+
+                if (remoteUrl !== '') {
+                    try {
+                        nginxIp = new URL(remoteUrl).hostname || '127.0.0.1';
+                    } catch {
+                        nginxIp = '127.0.0.1';
+                    }
+                }
+
+                const resolvedForwards = [];
+
+                for (const entry of forwards) {
+                    let targetType = entry.target_type;
+                    let targetHost = entry.target_host;
+                    let targetPort = entry.target_port;
+
+                    // A listen-target forward resolves to the nginx container IP + the live
+                    // listen port. A dangling reference (listen deleted) is dropped — never
+                    // open a hole to a wrong/stale target.
+                    if (entry.target_listen_id > 0) {
+                        const listen = await NginxListenServiceDB.getInstance().findOne(entry.target_listen_id);
+
+                        if (listen === null) {
+                            continue;
+                        }
+
+                        targetType = 'host';
+                        targetHost = nginxIp;
+                        targetPort = listen.listen_port;
+                    }
+
+                    resolvedForwards.push({
+                        proto: entry.proto,
+                        wan_port: entry.wan_port,
+                        wan_port_end: entry.wan_port_end,
+                        family: entry.family,
+                        target_type: targetType,
+                        target_host: targetHost,
+                        target_port: targetPort,
+                        enabled: entry.enabled,
+                        wan_interface: entry.wan_interface
+                    });
+                }
+
                 return {
                     statusCode: StatusCodes.OK,
                     config: resolveNftablesRouterConfig(
@@ -304,16 +361,7 @@ export class Router extends DefaultRoute {
                             ipv6_mode: entry.ipv6_mode
                         })),
                         policy === null ? null : {forward_enabled: policy.forward_enabled},
-                        forwards.map((entry) => ({
-                            proto: entry.proto,
-                            wan_port: entry.wan_port,
-                            wan_port_end: entry.wan_port_end,
-                            family: entry.family,
-                            target_type: entry.target_type,
-                            target_host: entry.target_host,
-                            target_port: entry.target_port,
-                            enabled: entry.enabled
-                        }))
+                        resolvedForwards
                     )
                 };
             },
@@ -342,14 +390,14 @@ export class Router extends DefaultRoute {
             return {statusCode: StatusCodes.OK};
         }, {description: 'ff-wan reports the WAN DHCP lease', bodySchema: SchemaWanLeaseReport, responseBodySchema: SchemaDefaultReturn});
 
-        // netdevice reports this node's host/gateway facts (hostip, gateway, interface,
-        // gatewaymac) over HTTP — replaces the former HimHIP-over-Redis transport.
+        // hostagent reports this node's host/gateway facts (hostip, gateway, interface,
+        // gatewaymac) over HTTP — replaces the former HostInfoStore-over-Redis transport.
         // ServiceOrUserLogin (registry secret / mTLS).
         this._post('/json/router/host-info', FlyingFishRouteCheckServiceOrUserLogin, async(_req, _res, data): Promise<DefaultReturn> => {
-            HimHIP.setData(data.body!);
+            HostInfoStore.setData(data.body!);
 
             return {statusCode: StatusCodes.OK};
-        }, {description: 'netdevice reports the host IP / gateway (HimHIP)', bodySchema: SchemaHimHIPData, responseBodySchema: SchemaDefaultReturn});
+        }, {description: 'hostagent reports the host IP / gateway (HostInfoStore)', bodySchema: SchemaHostInfo, responseBodySchema: SchemaDefaultReturn});
 
         // The resolved LAN DHCP config the ff-lan part pulls (it builds the dnsmasq config
         // from this). ServiceOrUserLogin (registry secret / mTLS).
@@ -361,7 +409,7 @@ export class Router extends DefaultRoute {
                 const configs = [];
 
                 // One config per enabled LAN interface (its own DHCP server + subnet);
-                // the netdevice part runs one dnsmasq per entry.
+                // the hostagent part runs one dnsmasq per entry.
                 for (const lan of lans) {
                     const dhcp = await DhcpServerConfigServiceDB.getInstance().findByInterface(lan.id);
                     const ipv6Mode = lan.ipv6_mode ?? 'off';
@@ -397,7 +445,7 @@ export class Router extends DefaultRoute {
                 };
             },
             {
-                description: 'The resolved LAN DHCP configs (one per enabled LAN interface) for the netdevice part',
+                description: 'The resolved LAN DHCP configs (one per enabled LAN interface) for the hostagent part',
                 responseBodySchema: SchemaRouterLanConfigResponse
             }
         );
@@ -405,7 +453,7 @@ export class Router extends DefaultRoute {
         // ff-lan reports the current dnsmasq leases (a bulk replace of the read model).
         // ServiceOrUserLogin (registry secret / mTLS).
         this._post('/json/router/dhcp-leases', FlyingFishRouteCheckServiceOrUserLogin, async(_req, _res, data): Promise<DefaultReturn> => {
-            // Per-interface replace: only this LAN interface's leases (each netdevice
+            // Per-interface replace: only this LAN interface's leases (each hostagent
             // dnsmasq reports its own), so multiple LANs don't clobber each other.
             await DhcpLeaseServiceDB.getInstance().getRepository().delete({interface: data.body!.interface});
 

@@ -1,4 +1,4 @@
-import {ChildProcess, exec, spawn} from 'child_process';
+import {ChildProcess, spawn} from 'child_process';
 import {Logger} from '@stefanwerfling/figtree';
 
 /**
@@ -147,8 +147,20 @@ export class NginxProcessAgent {
      */
     public testConfig(): Promise<boolean> {
         return new Promise<boolean>((resolve): void => {
-            exec(`${this._command} -t -c ${this._config}`, (error): void => {
-                resolve(error === null);
+            // Mirror start()/reload() args so the test runs with the SAME prefix
+            // (`-p <prefix>/servers`). Without it `nginx -t` falls back to the compiled-in
+            // prefix (/usr/local/nginx), fails to create its temp dirs there, and so fails
+            // EVERY reload regardless of the config content. Pipe the child's output so a
+            // real config error surfaces in the log instead of being swallowed.
+            const test = spawn(this._command, ['-t', ...this._getArguments()]);
+            this._pipeLogs(test);
+
+            test.on('close', (code): void => {
+                resolve(code === 0);
+            });
+
+            test.on('error', (): void => {
+                resolve(false);
             });
         });
     }

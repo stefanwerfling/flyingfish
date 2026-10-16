@@ -131,5 +131,5 @@ echo "  SSH:      ssh root@flyingfish.local        (default root password 'flyin
 echo "  Change the root password after first login."
 echo
 echo "  Then in the Web UI (Listens → Router) assign the wan/lan roles, and"
-echo "  re-plug WAN→uplink / LAN→switch. netdevice takes the NICs over only after"
+echo "  re-plug WAN→uplink / LAN→switch. hostagent takes the NICs over only after"
 echo "  a role is assigned."

@@ -22,6 +22,10 @@ export type SysLogServerOptions = {
     port: number;
     address: string;
     exclusive: boolean;
+    // The address nginx should SEND to (advertised), when it differs from the bind address —
+    // e.g. bind 0.0.0.0 to accept from the docker network while nginx targets the backend's
+    // reachable IP. Defaults to `address`.
+    advertiseAddress?: string;
 };
 
 /**
@@ -111,9 +115,19 @@ export class SysLogServer {
             }
         });
 
-        const options = this._options;
+        this._socket.bind({
+            port: this._options.port,
+            address: this._options.address,
+            exclusive: this._options.exclusive
+        });
+    }
 
-        this._socket.bind(options);
+    /**
+     * The address nginx should send its access logs to (the advertised address, falling back
+     * to the bind address). Used by the config builder for the `access_log syslog:server=…`.
+     */
+    public getAdvertiseAddress(): string {
+        return this._options.advertiseAddress ?? this._options.address;
     }
 
     /**

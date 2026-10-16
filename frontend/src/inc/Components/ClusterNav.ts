@@ -59,8 +59,13 @@ export type NavEntity = {
     groups?: NavGroup[];
 };
 
-/** Category keys that only apply in Router mode (hidden in Attach mode). */
-const ROUTER_ONLY_GROUPS = ['router'];
+/**
+ * Category keys hidden in Attach mode. Empty now: the Router category is shown in
+ * both modes — in attach it renders a read-only interface view with the firewall /
+ * port-forwarding panel still editable (router-mode-only leaves like UpnpNat are
+ * gated out per-leaf in the nav model instead).
+ */
+const ROUTER_ONLY_GROUPS: string[] = [];
 
 /**
  * The whole-app navigation model: one Datacenter + N nodes.

@@ -23,7 +23,7 @@ export class LogEntry extends DBBaseEntityId {
     public ts!: Date;
 
     /**
-     * The originating component/area (e.g. `netdevice`, `backend`, `nginx`, `dns`, `pki`).
+     * The originating component/area (e.g. `hostagent`, `backend`, `nginx`, `dns`, `pki`).
      */
     @Index()
     @Column({

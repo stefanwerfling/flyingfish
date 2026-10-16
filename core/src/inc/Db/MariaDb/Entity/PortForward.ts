@@ -61,7 +61,8 @@ export class PortForward extends DBBaseEntityId {
 
     /**
      * The destination host IP for a `host` forward (a LAN IPv4 or a LAN IPv6/ULA); empty
-     * for a `router` rule.
+     * for a `router` rule, or when the target is a reverse-proxy stream listen (see
+     * `target_listen_id`).
      */
     @Column({
         type: 'varchar',
@@ -71,6 +72,18 @@ export class PortForward extends DBBaseEntityId {
     public target_host!: string;
 
     /**
+     * Reference to a reverse-proxy stream listen (`nginx_listen.id`) this `host` forward
+     * targets, INSTEAD of a manual `target_host`/`target_port`. 0 = none (manual host). When
+     * set, the backend resolves it to the nginx container's docker-internal IP + the listen
+     * port at config time, so the forward always tracks the listen (no host port publishing).
+     */
+    @Column({
+        type: 'int',
+        default: 0
+    })
+    public target_listen_id!: number;
+
+    /**
      * The destination port on the host; 0 = same as the WAN port.
      */
     @Column({
@@ -78,6 +91,19 @@ export class PortForward extends DBBaseEntityId {
         default: 0
     })
     public target_port!: number;
+
+    /**
+     * The incoming (WAN) interface(s) this rule is scoped to, as a comma-separated list of
+     * NIC names (e.g. `eno1,wlp6s0`). Empty = all interfaces / the global WAN-role interface
+     * (back-compat). In attach mode (no WAN role) this names the host NIC(s) the rule listens
+     * on; the resolver expands the list into one nftables rule (`iifname`) per interface.
+     */
+    @Column({
+        type: 'varchar',
+        length: 255,
+        default: ''
+    })
+    public wan_interface!: string;
 
     /**
      * Whether the rule is active.

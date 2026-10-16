@@ -128,7 +128,7 @@ export const SchemaWanLeaseReport = Vts.object({
 export type WanLeaseReport = ExtractSchemaResultType<typeof SchemaWanLeaseReport>;
 
 /**
- * A physical NIC as discovered live on the host by the netdevice part (host-net),
+ * A physical NIC as discovered live on the host by the hostagent part (host-net),
  * offered to the UI as a pick-list so the operator selects a NIC instead of typing
  * its MAC. `state` is the kernel operstate (up/down/…); `ipv4` is the current
  * address if any (informational).
@@ -157,7 +157,7 @@ export const SchemaAvailableInterface = Vts.object({
 export type AvailableInterface = ExtractSchemaResultType<typeof SchemaAvailableInterface>;
 
 /**
- * The list of live host NICs the netdevice part reports on its reconcile loop, so the
+ * The list of live host NICs the hostagent part reports on its reconcile loop, so the
  * management UI can show a select box (discovery — hot-plugged USB NICs appear here
  * within one reconcile interval).
  */
@@ -184,6 +184,14 @@ export const SchemaPortForwardEntry = Vts.object({
     target_type: Vts.string(),
     target_host: Vts.optional(Vts.string()),
     target_port: Vts.optional(Vts.number()),
+    // Reverse-proxy stream listen (nginx_listen.id) this host forward targets instead of a
+    // manual target_host/target_port; 0/absent = manual host. Resolved to the nginx
+    // container's docker-internal IP + the listen port at config time. Optional (back-compat).
+    target_listen_id: Vts.optional(Vts.number()),
+    // The incoming (WAN) interface this rule is scoped to. Empty = all/the global WAN
+    // (back-compat). In attach mode (no WAN role) this names which host NIC the rule
+    // listens on. Optional so older callers stay valid.
+    wan_interface: Vts.optional(Vts.string()),
     enabled: Vts.boolean(),
     description: Vts.optional(Vts.string())
 });
@@ -253,14 +261,17 @@ export const SchemaNftablesForward = Vts.object({
     wanPortEnd: Vts.number(),
     targetType: Vts.string(),
     host: Vts.string(),
-    hostPort: Vts.number()
+    hostPort: Vts.number(),
+    // The ingress interface this rule is scoped to; empty = the global WAN / all
+    // interfaces. Optional so an older hostagent build tolerates a missing field.
+    inInterface: Vts.optional(Vts.string())
 });
 
 export const SchemaNftablesRouterConfig = Vts.object({
     wanInterface: Vts.string(),
     lans: Vts.array(SchemaNftablesLan),
     forward: Vts.boolean(),
-    // Inbound firewall / port-forwarding rules (Phase 2). Optional so an older netdevice
+    // Inbound firewall / port-forwarding rules (Phase 2). Optional so an older hostagent
     // build tolerates the field / a missing field defaults to none.
     forwards: Vts.optional(Vts.array(SchemaNftablesForward))
 });
@@ -285,7 +296,7 @@ export type RouterNetfilterConfigResponse = ExtractSchemaResultType<typeof Schem
 export const SchemaRouterLanConfig = Vts.object({
     lanInterface: Vts.string(),
     // The interface's own static IPv4 address + prefix (the LAN gateway/subnet). The
-    // netdevice part assigns this to the interface before starting dnsmasq — nothing else
+    // hostagent part assigns this to the interface before starting dnsmasq — nothing else
     // sets the LAN address (WAN uses udhcpc; LAN is static).
     address: Vts.string(),
     prefix: Vts.number(),
@@ -301,7 +312,7 @@ export const SchemaRouterLanConfig = Vts.object({
     // lifetime (s). 0 = dnsmasq default.
     raInterval: Vts.number(),
     raRouterLifetime: Vts.number(),
-    // The LAN's IPv6 mode (off/nat66/pd) + the ULA the netdevice part must assign to the
+    // The LAN's IPv6 mode (off/nat66/pd) + the ULA the hostagent part must assign to the
     // interface in nat66 mode. In nat66 the LAN uses a private ULA /64 masqueraded to the
     // WAN GUA; nothing else assigns it, and dnsmasq's RA can only be sourced once the
     // interface also has a link-local — the part ensures both. Empty ula in pd/off mode
@@ -311,7 +322,7 @@ export const SchemaRouterLanConfig = Vts.object({
 });
 
 /**
- * SchemaRouterLanConfigResponse — the resolved LAN DHCP configs for the netdevice part:
+ * SchemaRouterLanConfigResponse — the resolved LAN DHCP configs for the hostagent part:
  * ONE per enabled LAN interface (the part runs one dnsmasq per entry).
  */
 export const SchemaRouterLanConfigResponse = SchemaDefaultReturn.extend({

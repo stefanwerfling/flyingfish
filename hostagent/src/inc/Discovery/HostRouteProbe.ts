@@ -1,5 +1,5 @@
 import {execFile} from 'child_process';
-import {HimHIPData} from 'flyingfish_schemas';
+import {HostInfo} from 'flyingfish_schemas';
 
 /**
  * Run `ip <args>` and resolve with stdout (empty string on error; never rejects).
@@ -14,10 +14,10 @@ function runIp(args: string[]): Promise<string> {
 }
 
 /**
- * HostRouteProbe — discovers this node's default-route facts on the host (netdevice runs
+ * HostRouteProbe — discovers this node's default-route facts on the host (hostagent runs
  * `network_mode: host` + NET_ADMIN): the host IP, default gateway + its interface via
  * `ip route get 1`, and the gateway's MAC from the neighbour/ARP table via `ip neigh`.
- * Replaces the former standalone HimHIP container (which used the same `ip route get` plus
+ * Replaces the former standalone HostInfoStore container (which used the same `ip route get` plus
  * an ARP lookup, published over Redis).
  */
 export class HostRouteProbe {
@@ -25,7 +25,7 @@ export class HostRouteProbe {
     /**
      * Probe the host route + gateway MAC. Returns null if the default route can't be read.
      */
-    public static async probe(): Promise<HimHIPData | null> {
+    public static async probe(): Promise<HostInfo | null> {
         // e.g. "1.0.0.0 via 192.168.2.1 dev eth0 src 192.168.2.103 uid 0"
         const routeOut = (await runIp(['route', 'get', '1'])).trim();
 

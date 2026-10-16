@@ -88,6 +88,12 @@ export type NftablesForward = {
      * The destination port on the host (host mode); 0 = same as `wanPort`.
      */
     hostPort: number;
+
+    /**
+     * The ingress interface this rule is scoped to; empty = the global WAN / all
+     * interfaces. In attach mode (no WAN role) this is how a rule names its host NIC.
+     */
+    inInterface: string;
 };
 
 /**
@@ -119,7 +125,7 @@ const IPV6_MODES = new Set(['off', 'nat66', 'pd', 'pd-server']);
  * interface is the first enabled `wan`-role interface (empty if none); each enabled
  * `lan`-role interface becomes a LAN entry carrying its OWN NAT44 + IPv6 mode (an unknown
  * mode resolves to `off` defensively). A null policy resolves forwarding off. Pure — the
- * backend feeds it the DB rows and serves the result to the netdevice part.
+ * backend feeds it the DB rows and serves the result to the hostagent part.
  * @param interfaces - the node's network interfaces
  * @param policy - the node's NAT policy (or null if unset)
  */
@@ -162,6 +168,7 @@ export type PortForwardInput = {
     target_host: string;
     target_port: number;
     enabled: boolean;
+    wan_interface?: string;
 };
 
 /**
@@ -206,16 +213,28 @@ export const resolvePortForwards = (rules: readonly PortForwardInput[]): Nftable
             ? rule.wan_port_end
             : 0;
 
+        // A rule can name several ingress interfaces (comma-separated); emit one concrete
+        // forward per interface so each gets its own scoped `iifname` rule. An empty list =
+        // all interfaces / the global WAN, kept as a single unscoped entry ('').
+        const ifaces = (rule.wan_interface ?? '')
+            .split(',')
+            .map((name) => name.trim())
+            .filter((name) => name !== '');
+        const inInterfaces = ifaces.length > 0 ? ifaces : [''];
+
         for (const proto of protos) {
-            out.push({
-                proto: proto,
-                family: family,
-                wanPort: rule.wan_port,
-                wanPortEnd: wanPortEnd,
-                targetType: targetType,
-                host: targetType === 'host' ? rule.target_host : '',
-                hostPort: hostPort
-            });
+            for (const inInterface of inInterfaces) {
+                out.push({
+                    proto: proto,
+                    family: family,
+                    wanPort: rule.wan_port,
+                    wanPortEnd: wanPortEnd,
+                    targetType: targetType,
+                    host: targetType === 'host' ? rule.target_host : '',
+                    hostPort: hostPort,
+                    inInterface: inInterface
+                });
+            }
         }
     }
 

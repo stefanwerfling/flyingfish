@@ -4,7 +4,7 @@ import {
     buildClusterCapabilityManifest,
     buildDnsCapabilityManifest,
     buildDynDnsCapabilityManifest,
-    buildNetdeviceCapabilityManifest,
+    buildHostagentCapabilityManifest,
     buildNginxCapabilityManifest,
     buildPkiCapabilityManifest,
     buildSshCapabilityManifest
@@ -29,7 +29,7 @@ export const partCapabilityManifestBuilders: Record<string, PartManifestBuilder>
     ssh: buildSshCapabilityManifest,
     pki: buildPkiCapabilityManifest,
     cluster: buildClusterCapabilityManifest,
-    netdevice: buildNetdeviceCapabilityManifest
+    hostagent: buildHostagentCapabilityManifest
 };
 
 /**

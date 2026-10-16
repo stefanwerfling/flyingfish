@@ -4,7 +4,7 @@ import {DBBaseEntityId} from '../DBBaseEntityId.js';
 /**
  * DhcpServerConfig — a LAN DHCP/RA server configuration (Pi-router epic). Node-LOCAL,
  * ONE ROW PER LAN INTERFACE (keyed by `network_interface_id`), so multiple LAN NICs can
- * each run their own DHCP server on their own subnet. Applied by the netdevice part
+ * each run their own DHCP server on their own subnet. Applied by the hostagent part
  * (one dnsmasq per LAN NIC: DHCPv4 leases + IPv6 RA). DNS is NOT served by dnsmasq —
  * LAN clients are handed `dns_server` (the FlyingFish dnsserver as the LAN resolver).
  */

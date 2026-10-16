@@ -25,7 +25,10 @@ export const SchemaConfigOptionsClusterDatapath = SchemaConfigOptions.extend({
         bootstrapToken: Vts.optional(Vts.string()),
         bootstrapSocket: Vts.optional(Vts.string()),
         storeDir: Vts.optional(Vts.string()),
-        commonName: Vts.optional(Vts.string())
+        commonName: Vts.optional(Vts.string()),
+        // Shared admin secret this node's pkiserver requires to validate a joining
+        // peer's bootstrap token (cross-Hub join accept side, 9.5.12.2).
+        tokenSecret: Vts.optional(Vts.string())
     })),
     // Mesh data plane: the peer transport wire + endpoint, and this node's overlay
     // IP (assigned to the TUN interface and announced so peers route to it).
@@ -36,7 +39,21 @@ export const SchemaConfigOptionsClusterDatapath = SchemaConfigOptions.extend({
         syncIntervalMs: Vts.optional(Vts.number()),
         overlayIp: Vts.optional(Vts.string()),
         overlayNetmask: Vts.optional(Vts.string()),
-        tunName: Vts.optional(Vts.string())
+        tunName: Vts.optional(Vts.string()),
+        // Seed peers (Cluster/Mesh epic 9.5.5, DS-Lite outbound): mesh endpoints this
+        // node dials UNCONDITIONALLY, bypassing the lower-nodeUid-dials rule. A node
+        // that can only connect outbound (behind DS-Lite / CGNAT) lists its reachable
+        // peer (e.g. the public Keyweb node) here so the link always forms home→public,
+        // after which the public node relays inbound L4 traffic back over it.
+        seedPeers: Vts.optional(Vts.array(Vts.object({
+            host: Vts.string(),
+            port: Vts.number(),
+            // Cross-Hub join (9.5.12.2): when present, the seed dial runs the one-port
+            // bootstrap first — present this single-use join token (minted by the peer's
+            // pkiserver) and pin the peer's CA root to this SHA-256 fingerprint.
+            token: Vts.optional(Vts.string()),
+            pinFingerprint: Vts.optional(Vts.string())
+        })))
     })),
     // L4 tunnels (Cluster/Mesh epic 9.5.2): expose an arbitrary TCP/UDP service that
     // lives on (or behind) another cluster node. Each rule binds a local ingress

@@ -18,7 +18,7 @@ import {BasePage} from './BasePage.js';
 
 /**
  * Log — the central Log-Center page (observability epic): a filterable table of log records
- * collected from all FlyingFish components (netdevice, backend, nginx, dns, pki, …). Filter
+ * collected from all FlyingFish components (hostagent, backend, nginx, dns, pki, …). Filter
  * by component area, level and a message substring; newest first. A "Live" toggle opens a
  * WebSocket (`/ws/logs`) and prepends matching records in real time.
  *

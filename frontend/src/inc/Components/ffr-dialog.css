@@ -77,6 +77,27 @@
 .ffr-modal .ffr-seg button:first-child { border-left: 0; }
 .ffr-modal .ffr-seg button.ffr-active { background: var(--accent); color: #fff; }
 
+/* Multi-select interface chips (port-forward WAN interface scope) */
+.ffr-modal .ffr-ifchips { display: flex; flex-wrap: wrap; gap: 6px; }
+.ffr-modal .ffr-ifchip { font-family: var(--mono); font-size: 12px; padding: 6px 11px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface2); color: var(--soft); cursor: pointer; transition: background .12s, color .12s, border-color .12s; }
+.ffr-modal .ffr-ifchip:hover { border-color: var(--accent); color: var(--ink); }
+.ffr-modal .ffr-ifchip.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+.ffr-modal .ffr-ifchips-empty { font-size: 12px; color: var(--faint); font-style: italic; }
+
+/* FfrIpInput: address field + live v4/v6 family badge */
+.ffr-modal .ffr-ipwrap { position: relative; }
+.ffr-modal .ffr-ipwrap .ffr-inp { padding-right: 38px; }
+.ffr-modal .ffr-ipwrap.ffr-invalid .ffr-inp { border-color: var(--danger, #d4504e); box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger, #d4504e) 20%, transparent); }
+.ffr-modal .ffr-ipfam { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); font-family: var(--mono); font-size: 10px; font-weight: 700; letter-spacing: .03em; padding: 1px 5px; border-radius: 5px; color: var(--faint); background: transparent; pointer-events: none; }
+.ffr-modal .ffr-ipfam.v4 { color: var(--accent); background: color-mix(in srgb, var(--accent) 15%, transparent); }
+.ffr-modal .ffr-ipfam.v6 { color: var(--accent-ink); background: color-mix(in srgb, var(--accent-ink) 18%, transparent); }
+
+/* FfrEitherOr: segmented header + the active option's panel */
+.ffr-modal .ffr-eo { display: flex; flex-direction: column; gap: 10px; }
+.ffr-modal .ffr-eo-head .ffr-seg { width: 100%; }
+.ffr-modal .ffr-eo-head .ffr-seg button { flex: 1; }
+.ffr-modal .ffr-eo-panel { display: flex; flex-direction: column; gap: 12px; }
+
 .ffr-modal .ffr-switch { display: inline-flex; align-items: center; gap: 9px; font-size: 13px; cursor: pointer; user-select: none; }
 .ffr-modal .ffr-track { width: 34px; height: 19px; border-radius: 999px; background: var(--accent); position: relative; flex: none; transition: background .15s; }
 .ffr-modal .ffr-track::after { content: ""; position: absolute; top: 2px; left: 17px; width: 15px; height: 15px; border-radius: 50%; background: #fff; transition: left .15s; }

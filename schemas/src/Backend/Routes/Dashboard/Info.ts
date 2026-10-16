@@ -1,6 +1,6 @@
 import {ExtractSchemaResultType, Vts} from 'vts';
 import {SchemaDefaultReturn} from '../../../Core/Server/Routes/DefaultReturn.js';
-import {SchemaHimHIPData} from '../../HimHIP/HimHIP.js';
+import {SchemaHostInfo} from '../../HostInfo/HostInfo.js';
 
 /**
  * DashboardInfoIpBlock
@@ -25,7 +25,7 @@ export type DashboardInfoIpBlock = ExtractSchemaResultType<typeof SchemaDashboar
 export const SchemaDashboardInfoResponse = SchemaDefaultReturn.extend({
     public_ip: Vts.or([Vts.string(), Vts.null()]),
     public_ip_blacklisted: Vts.boolean(),
-    host: Vts.or([SchemaHimHIPData, Vts.null()]),
+    host: Vts.or([SchemaHostInfo, Vts.null()]),
     ipblocks: Vts.array(SchemaDashboardInfoIpBlock),
     ipblock_count: Vts.number()
 });

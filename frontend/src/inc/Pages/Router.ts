@@ -4,7 +4,9 @@ import {
     ContentCol, ContentColSize, DialogConfirm, IconFa, LeftNavbarLink, ModalDialogType
 } from 'bambooo';
 import {Router as RouterAPI} from '../Api/Router.js';
+import {Listen as ListenAPI, ListenTypes} from '../Api/Listen.js';
 import {BasePage} from './BasePage.js';
+import {getNodeMode} from './SystemMode.js';
 import {RouteCanvas} from './Router/RouteCanvas.js';
 import {InterfaceCard, InterfaceView} from './Router/InterfaceCard.js';
 import {RouterInterfaceEditModal} from './Router/RouterInterfaceEditModal.js';
@@ -108,33 +110,41 @@ export class Router extends BasePage {
         this._dhcpDialog = new DhcpConfigEditModal();
         this._portForwardDialog = new PortForwardEditModal();
 
-        // navbar: add interface --------------------------------------------------------------------------------------
-        // eslint-disable-next-line no-new
-        new LeftNavbarLink(this._wrapper.getNavbar().getLeftNavbar(), 'Add Interface', () => {
-            this._interfaceDialog.resetValues();
-            this._interfaceDialog.setAvailableInterfaces(this._overview?.availableInterfaces ?? []);
-            this._interfaceDialog.setTitle('Interface Add');
-            this._interfaceDialog.show();
-            return false;
-        }, 'btn btn-block btn-default btn-sm', IconFa.add);
+        // Attach mode shows a READ-ONLY host-interface view, so none of the management
+        // actions (Add Interface / Routing) or their save handlers are wired up.
+        if (getNodeMode() === 'router') {
+            // navbar: add interface ----------------------------------------------------------------------------------
+            // eslint-disable-next-line no-new
+            new LeftNavbarLink(this._wrapper.getNavbar().getLeftNavbar(), 'Add Interface', () => {
+                this._interfaceDialog.resetValues();
+                this._interfaceDialog.setAvailableInterfaces(this._overview?.availableInterfaces ?? []);
+                this._interfaceDialog.setTitle('Interface Add');
+                this._interfaceDialog.show();
+                return false;
+            }, 'btn btn-block btn-default btn-sm', IconFa.add);
 
-        // navbar: router-wide forwarding (NAT is per interface now) ----------------------------------------------------
-        // eslint-disable-next-line no-new
-        new LeftNavbarLink(this._wrapper.getNavbar().getLeftNavbar(), 'Routing', () => {
-            const nat = this._overview?.natPolicy;
-            this._natDialog.resetValues();
-            this._natDialog.setTitle('Routing / forwarding');
+            // navbar: router-wide forwarding (NAT is per interface now) ----------------------------------------------
+            // eslint-disable-next-line no-new
+            new LeftNavbarLink(this._wrapper.getNavbar().getLeftNavbar(), 'Routing', () => {
+                const nat = this._overview?.natPolicy;
+                this._natDialog.resetValues();
+                this._natDialog.setTitle('Routing / forwarding');
 
-            if (nat) {
-                this._natDialog.setNat44Enabled(nat.nat44_enabled);
-                this._natDialog.setIpv6Mode(nat.ipv6_mode);
-                this._natDialog.setForwardEnabled(nat.forward_enabled);
-            }
+                if (nat) {
+                    this._natDialog.setNat44Enabled(nat.nat44_enabled);
+                    this._natDialog.setIpv6Mode(nat.ipv6_mode);
+                    this._natDialog.setForwardEnabled(nat.forward_enabled);
+                }
 
-            this._natDialog.show();
-            return false;
-        }, 'btn btn-block btn-default btn-sm', IconFa.edit);
+                this._natDialog.show();
+                return false;
+            }, 'btn btn-block btn-default btn-sm', IconFa.edit);
+        }
 
+        // Save handlers are wired in BOTH modes: attach mode exposes only the
+        // port-forward/firewall panel (applied to the host nftables by the hostagent),
+        // so its save must work; the interface/NAT/DHCP dialogs simply aren't reachable
+        // there (their navbar buttons are router-mode-only).
         this._registerSaveHandlers();
     }
 
@@ -221,6 +231,10 @@ export class Router extends BasePage {
             try {
                 const targetType = this._portForwardDialog.getTargetType();
                 const wanPortEnd = this._portForwardDialog.getWanPortEnd();
+                // A host target can be a manually-typed host or a reverse-proxy stream listen;
+                // a listen target is resolved to the nginx IP + listen port server-side.
+                const listenId = targetType === 'host' ? this._portForwardDialog.getTargetListenId() : 0;
+                const isListen = listenId > 0;
 
                 const entry: PortForwardEntry = {
                     id: this._portForwardDialog.getId(),
@@ -229,8 +243,10 @@ export class Router extends BasePage {
                     wan_port_end: wanPortEnd,
                     family: this._portForwardDialog.getFamily(),
                     target_type: targetType,
-                    target_host: targetType === 'host' ? this._portForwardDialog.getTargetHost().trim() : '',
-                    target_port: targetType === 'host' ? this._portForwardDialog.getTargetPort() : 0,
+                    target_host: targetType === 'host' && !isListen ? this._portForwardDialog.getTargetHost().trim() : '',
+                    target_port: targetType === 'host' && !isListen ? this._portForwardDialog.getTargetPort() : 0,
+                    target_listen_id: listenId,
+                    wan_interface: this._portForwardDialog.getWanInterfaces(),
                     enabled: this._portForwardDialog.getEnabled(),
                     description: this._portForwardDialog.getDescription()
                 };
@@ -247,11 +263,23 @@ export class Router extends BasePage {
                     return;
                 }
 
-                if (entry.target_type === 'host') {
+                if (entry.target_type === 'host' && this._portForwardDialog.getTargetMode() === 'listen') {
+                    if (!isListen) {
+                        this._toast.fire({icon: 'error', title: 'Pick a reverse-proxy stream listen as the target.'});
+
+                        return;
+                    }
+                } else if (entry.target_type === 'host') {
                     const host = entry.target_host ?? '';
 
                     if (host === '') {
                         this._toast.fire({icon: 'error', title: 'A forward to a LAN host needs a target host.'});
+
+                        return;
+                    }
+
+                    if (!this._portForwardDialog.isTargetHostValid()) {
+                        this._toast.fire({icon: 'error', title: 'The target host is not a valid IPv4 or IPv6 address.'});
 
                         return;
                     }
@@ -291,6 +319,15 @@ export class Router extends BasePage {
         const content = this._wrapper.getContentWrapper().getContent();
         const col = new ContentCol(content, ContentColSize.col12);
         const root = jQuery('<div class="ffr"></div>').appendTo(col.getElement());
+
+        // Attach mode: FlyingFish does not manage the host network, so show a READ-ONLY
+        // view of the passed-through host interfaces (+ their IPs) instead of the full
+        // router management UI. The data is the same hostagent interface scan.
+        if (getNodeMode() === 'attach') {
+            await this._renderAttachInterfaces(root);
+
+            return;
+        }
 
         const canvasMount = jQuery('<div></div>').appendTo(root);
         const grid = jQuery('<div class="ffr-grid"></div>').appendTo(root);
@@ -340,6 +377,81 @@ export class Router extends BasePage {
             clearInterval(this._refreshTimer);
             this._refreshTimer = null;
         }
+    }
+
+    /**
+     * Attach-mode read-only view: the passed-through host interfaces + their IPs, from
+     * the same hostagent interface scan the router UI uses — but without any role/edit
+     * controls. Live-refreshed so a hot-plugged NIC or a new lease shows up.
+     * @param root - the `.ffr` page root
+     * @protected
+     */
+    protected async _renderAttachInterfaces(root: JQuery): Promise<void> {
+        jQuery('<div class="ffr-eyebrow" style="margin-bottom:8px">Host interfaces · passed through (read-only)</div>').appendTo(root);
+        jQuery('<div class="ffr-cap" style="margin-bottom:14px">In attach mode FlyingFish does not manage the host addressing — the interfaces are view-only. The firewall / port-forwarding below can still be set (applied by the hostagent to the host nftables).</div>').appendTo(root);
+        const grid = jQuery('<div class="ffr-grid"></div>').appendTo(root);
+
+        // The port-forward / firewall panel is editable (its "Add rule" opens the shared
+        // dialog whose save handler is wired in the constructor for both modes).
+        this._portForwardMount = jQuery('<div style="margin-top:18px"></div>').appendTo(root);
+
+        this._onLoadTable = async(): Promise<void> => {
+            const overview = await RouterAPI.getOverview().catch((): null => null);
+            this._overview = overview;
+
+            const ifaces = overview?.availableInterfaces ?? [];
+
+            grid.empty();
+
+            if (ifaces.length === 0) {
+                jQuery('<div class="ffr-empty">No interfaces reported — is the hostagent part running?</div>').appendTo(grid);
+            } else {
+                for (const iface of ifaces) {
+                    Router._readonlyInterfaceCard(grid, iface);
+                }
+            }
+
+            if (overview !== null) {
+                this._renderPortForwards(overview);
+            }
+        };
+
+        await this._onLoadTable();
+
+        // Live refresh: interface state/traffic + port-forward rules (the panel's own
+        // diff-guard skips a re-render when the rules are unchanged, so an open row menu
+        // survives). Save actions re-render immediately via _reload → _onLoadTable.
+        this._refreshTimer = setInterval((): void => {
+            this._reload().catch((): void => undefined);
+        }, 5000);
+    }
+
+    /**
+     * One read-only host-interface card: state LED + name, then IPv4 / IPv6 / MAC.
+     * @param grid - the card grid mount
+     * @param iface - the scanned host interface
+     * @protected
+     */
+    protected static _readonlyInterfaceCard(grid: JQuery, iface: AvailableInterface): void {
+        const led = iface.state === 'up' ? 'up' : (iface.state === 'down' ? 'down' : 'idle');
+        const card = jQuery('<div class="ffr-card"></div>').appendTo(grid);
+
+        const top = jQuery('<div class="ffr-top"></div>').appendTo(card);
+        jQuery(`<span class="ffr-led ${led}"></span>`).appendTo(top);
+        const info = jQuery('<div style="min-width:0;flex:1"></div>').appendTo(top);
+        const nameRow = jQuery('<div class="ffr-name"></div>').appendTo(info);
+        jQuery('<b></b>').text(iface.name).appendTo(nameRow);
+        jQuery('<span class="ffr-role idle"></span>').text(iface.state).appendTo(nameRow);
+
+        const sec = jQuery('<div class="ffr-sec"></div>').appendTo(card);
+        const row = (label: string, value: string, cls: string): void => {
+            const line = jQuery('<div style="display:flex;justify-content:space-between;gap:12px;padding:3px 0;font-size:13px"></div>').appendTo(sec);
+            jQuery('<span style="color:var(--ffr-soft)"></span>').text(label).appendTo(line);
+            jQuery(`<span class="${cls}"></span>`).text(value).appendTo(line);
+        };
+        row('IPv4', iface.ipv4 ?? '—', 'ffr-ip');
+        row('IPv6', iface.ipv6 ?? '—', 'ffr-ip6');
+        row('MAC', iface.mac, 'ffr-ip');
     }
 
     /**
@@ -526,8 +638,8 @@ export class Router extends BasePage {
 
         // eslint-disable-next-line no-new
         new PortForwardPanel(this._portForwardMount, rules, {
-            onAdd: () => this._openPortForward(null),
-            onEdit: (entry) => this._openPortForward(entry),
+            onAdd: (): void => void this._openPortForward(null),
+            onEdit: (entry): void => void this._openPortForward(entry),
             onDelete: (entry) => this._confirmDeletePortForward(entry)
         });
     }
@@ -537,9 +649,23 @@ export class Router extends BasePage {
      * @param entry - the rule to edit, or null to create
      * @protected
      */
-    protected _openPortForward(entry: PortForwardEntry | null): void {
+    protected async _openPortForward(entry: PortForwardEntry | null): Promise<void> {
         this._portForwardDialog.resetValues();
         this._portForwardDialog.setTitle(entry === null ? 'Add inbound rule' : 'Edit inbound rule');
+
+        // Offer the live host NICs as the ingress-interface choices (same list the interface
+        // cards use). Empty selection = all interfaces / the global WAN.
+        this._portForwardDialog.setInterfaceOptions(
+            (this._overview?.availableInterfaces ?? []).map((iface): string => iface.name)
+        );
+
+        // Offer the external reverse-proxy stream listens as DNAT targets (name · :port).
+        const listens = await ListenAPI.getListens().catch((): null => null);
+        this._portForwardDialog.setListenOptions(
+            (listens?.list ?? [])
+                .filter((listen) => listen.type === ListenTypes.stream && !listen.disable)
+                .map((listen) => ({id: listen.id, name: listen.name, port: listen.port}))
+        );
 
         if (entry !== null) {
             this._portForwardDialog.setId(entry.id);
@@ -552,6 +678,8 @@ export class Router extends BasePage {
             this._portForwardDialog.setWanPortEnd(entry.wan_port_end ?? 0);
             this._portForwardDialog.setTargetHost(entry.target_host ?? '');
             this._portForwardDialog.setTargetPort(entry.target_port ?? 0);
+            this._portForwardDialog.setTargetListenId(entry.target_listen_id ?? 0);
+            this._portForwardDialog.setWanInterfaces(entry.wan_interface ?? '');
         }
 
         this._portForwardDialog.show();

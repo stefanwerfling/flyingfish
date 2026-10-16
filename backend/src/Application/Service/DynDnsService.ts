@@ -5,7 +5,7 @@ import {
     DynDnsClientDomainServiceDB,
     DynDnsClientServiceDB, GatewayIdentifierServiceDB
 } from 'flyingfish_core';
-import {HimHIP} from '../../inc/HimHIP/HimHIP.js';
+import {HostInfoStore} from '../../inc/HostInfo/HostInfoStore.js';
 import {DynDnsProviders} from '../../inc/Provider/DynDnsProviders.js';
 import {HowIsMyPublicIpService} from './HowIsMyPublicIpService.js';
 
@@ -104,10 +104,10 @@ export class DynDnsService extends ServiceJobAbstract {
             // check used gateway and is inside this gateway -----------------------------------------------------------
 
             if (client.gateway_identifier_id !== 0) {
-                const himhip = HimHIP.getData();
+                const hostInfo = HostInfoStore.getData();
 
-                if (himhip) {
-                    const gatewayId = await GatewayIdentifierServiceDB.getInstance().findByMac(himhip.gatewaymac);
+                if (hostInfo) {
+                    const gatewayId = await GatewayIdentifierServiceDB.getInstance().findByMac(hostInfo.gatewaymac);
 
                     if (gatewayId) {
                         if (gatewayId.id !== client.gateway_identifier_id) {
@@ -121,7 +121,7 @@ export class DynDnsService extends ServiceJobAbstract {
                         continue;
                     }
                 } else {
-                    Logger.getLogger().warn('DynDnsService::updateDns: HimHIP is not ready, skip update job: %s (%d)', client.provider, client.id);
+                    Logger.getLogger().warn('DynDnsService::updateDns: HostInfoStore is not ready, skip update job: %s (%d)', client.provider, client.id);
                     continue;
                 }
             }

@@ -1,0 +1,5 @@
+[mcp_servers.synaipse]
+url = "http://localhost:5200/synaipse/mcp"
+
+[mcp_servers.synaipse.http_headers]
+"X-Synaipse-Project" = "flyingfish"

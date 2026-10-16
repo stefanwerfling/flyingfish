@@ -1,5 +1,5 @@
 import {ContentCol, ContentColSize} from 'bambooo';
-import {ClusterEffectiveAccessEntry, ClusterNode, ClusterNodeGroup, ClusterNodeGroupMember, ClusterNodeGroupShare, StatusCodes} from 'flyingfish_schemas';
+import {ClusterEffectiveAccessEntry, ClusterL4Route, ClusterNode, ClusterNodeGroup, ClusterNodeGroupMember, ClusterNodeGroupShare, StatusCodes} from 'flyingfish_schemas';
 import {Registry as RegistryAPI} from '../Api/Registry.js';
 import {UtilColor} from '../Utils/UtilColor.js';
 import {FfxButton, FfxCheckboxRow, FfxColorInput, FfxInput, FfxSelect} from '../Components/FfxControls.js';
@@ -10,7 +10,7 @@ import '../Components/tree-shell.css';
  * The datacenter (cluster) sections. Everything here is cluster-wide control plane —
  * the node's own nginx/DNS/host configuration lives on the node, not here.
  */
-export type ClusterSection = 'overview' | 'nodes' | 'groups' | 'enrollment' | 'topology';
+export type ClusterSection = 'overview' | 'nodes' | 'groups' | 'enrollment' | 'topology' | 'tunnels';
 
 /**
  * ClusterView — a single datacenter section rendered in the app's tree/tabs shell.
@@ -65,6 +65,10 @@ export class ClusterView extends BasePage {
 
             case 'topology':
                 await this._topology(page);
+                break;
+
+            case 'tunnels':
+                await this._tunnels(page);
                 break;
 
             default:
@@ -782,6 +786,138 @@ export class ClusterView extends BasePage {
 
         const wrap = jQuery('<div style="overflow-x:auto"></div>').appendTo(mount);
         jQuery(ClusterView._meshSvg(self, peers)).appendTo(wrap);
+    }
+
+    /**
+     * L4 tunnels — the cluster-wide route set (`GET /json/registry/cluster/routes`),
+     * each published by the datapath node that owns it. A tunnel is a directional rule
+     * (ingress binds a port → forwards over the mesh → egress dials the target), so it
+     * reads as a flow diagram + scannable rule rows, not cards. Read-only for now:
+     * routes are configured on the owning node (FLYINGFISH_CLUSTER_TUNNELS).
+     * @param mount - page mount
+     * @protected
+     */
+    protected async _tunnels(mount: JQuery): Promise<void> {
+        jQuery('<div class="ffx-sectitle">L4 tunnels</div>').appendTo(mount);
+        jQuery('<div class="ffx-secnote">Publish a TCP/UDP service that lives on (or behind) another node — forwarded over the QUIC mesh. The ingress node binds the port; the egress node dials the target. PROXY protocol v2 preserves the real client IP.</div>').appendTo(mount);
+
+        let routes: ClusterL4Route[] = [];
+        let nodes: ClusterNode[] = [];
+
+        try {
+            routes = (await RegistryAPI.getClusterRoutes()).list;
+        } catch (e) {
+            // route directory unavailable (not clustered / mesh off) — honest empty state below
+        }
+
+        try {
+            nodes = (await RegistryAPI.getClusterNodes()).list;
+        } catch (e) {
+            // roster unavailable — fall back to short nodeUids for labels
+        }
+
+        if (routes.length === 0) {
+            ClusterView._empty(mount, 'No tunnels yet. Configure FLYINGFISH_CLUSTER_TUNNELS on a datapath node to publish one; it appears here once the node announces it.');
+
+            return;
+        }
+
+        const nameOf = (uid: string): string => {
+            if (uid === '*') {
+                return 'every node';
+            }
+
+            const node = nodes.find((n) => n.nodeUid === uid);
+
+            return node ? (node.host || node.commonName || uid.slice(0, 8)) : uid.slice(0, 8);
+        };
+        const onlineOf = (uid: string): boolean => {
+            if (uid === '*') {
+                return true;
+            }
+
+            const node = nodes.find((n) => n.nodeUid === uid);
+
+            return node ? node.online : false;
+        };
+
+        // Flow diagram for the first tunnel — a packet's path at a glance.
+        const flowCard = jQuery('<div class="ffx-card"></div>').appendTo(mount);
+        jQuery('<div class="hd"><span class="t">Packet flow</span></div>').appendTo(flowCard);
+        const flowBd = jQuery('<div class="bd"></div>').appendTo(flowCard);
+        const flowWrap = jQuery('<div style="overflow-x:auto"></div>').appendTo(flowBd);
+        jQuery(ClusterView._tunnelFlowSvg(routes[0], nameOf)).appendTo(flowWrap);
+        jQuery('<div class="ffx-flowcap"></div>').text(
+            (routes[0].proxyProtocol === true)
+                ? 'The egress prepends a PROXY v2 header, so the target sees the real client IP — not the tunnel IP.'
+                : 'Add PROXY protocol on a rule to preserve the real client IP to the target.'
+        ).appendTo(flowBd);
+
+        // Rule rows — one scannable line per tunnel.
+        const card = jQuery('<div class="ffx-card" style="margin-top:14px"></div>').appendTo(mount);
+        jQuery('<div class="hd"><span class="t">Tunnel rules</span></div>').appendTo(card);
+        const rows = jQuery('<div class="ffx-trows"></div>').appendTo(card);
+
+        for (const route of routes) {
+            const proto = (route.proto ?? 'tcp').toLowerCase() === 'udp' ? 'UDP' : 'TCP';
+            const up = onlineOf(route.egressNodeUid) && onlineOf(route.ingressNodeUid);
+            const listen = route.listenHost ? `${route.listenHost}:${route.listenPort}` : `:${route.listenPort}`;
+
+            const row = jQuery('<div class="ffx-trow"></div>').appendTo(rows);
+            jQuery(`<span class="ffx-led ${up ? 'up' : 'off'}"></span>`).appendTo(row);
+
+            const map = jQuery('<span class="ffx-tmap"></span>').appendTo(row);
+            jQuery('<b></b>').text(nameOf(route.ingressNodeUid)).appendTo(map);
+            jQuery('<span></span>').text(` ${listen}`).appendTo(map);
+            jQuery('<span class="ar">→</span>').appendTo(map);
+            jQuery('<span></span>').text(nameOf(route.egressNodeUid)).appendTo(map);
+            jQuery('<span class="ar">→</span>').appendTo(map);
+            jQuery('<span class="dst"></span>').text(`${route.targetHost}:${route.targetPort}`).appendTo(map);
+
+            const bdgs = jQuery('<span class="ffx-tbdgs"></span>').appendTo(row);
+            jQuery('<span class="ffx-bdg plain"></span>').text(proto).appendTo(bdgs);
+
+            if (route.proxyProtocol === true) {
+                jQuery('<span class="ffx-bdg ca">PROXY v2</span>').appendTo(bdgs);
+            }
+
+            jQuery(`<span class="ffx-statepill ${up ? 'up' : 'off'}">${up ? 'active' : 'offline'}</span>`).appendTo(bdgs);
+        }
+    }
+
+    /**
+     * A compact left-to-right flow SVG for one tunnel: Internet → ingress(:port) →
+     * egress → target. Theme-var colours so it tracks light/dark.
+     * @param route - the tunnel route to draw
+     * @param nameOf - resolves a nodeUid to a display label
+     * @protected
+     */
+    protected static _tunnelFlowSvg(route: ClusterL4Route, nameOf: (uid: string) => string): string {
+        const w = 760;
+        const h = 118;
+        const y = 40;
+        const bh = 48;
+        const box = (x: number, bw: number, fill: string, stroke: string, title: string, sub: string, titleFill: string, subFill: string): string =>
+            `<rect x="${x}" y="${y}" width="${bw}" height="${bh}" rx="10" fill="${fill}" stroke="${stroke}" />` +
+            `<text x="${x + (bw / 2)}" y="${y + 20}" text-anchor="middle" font-size="12.5" font-weight="700" fill="${titleFill}">${ClusterView._esc(title)}</text>` +
+            `<text x="${x + (bw / 2)}" y="${y + 37}" text-anchor="middle" font-size="10.5" fill="${subFill}" font-family="var(--mono)">${ClusterView._esc(sub)}</text>`;
+        const arrow = (x1: number, x2: number): string =>
+            `<line x1="${x1}" y1="${y + (bh / 2)}" x2="${x2 - 6}" y2="${y + (bh / 2)}" stroke="var(--faint)" stroke-width="2" marker-end="url(#ffxar)" />`;
+
+        const listen = route.listenHost ? `${route.listenHost}:${route.listenPort}` : `:${route.listenPort}`;
+        const parts =
+            box(8, 120, 'var(--surface2)', 'var(--line)', '🌐 Internet', 'client', 'var(--ink)', 'var(--faint)') +
+            arrow(128, 206) +
+            box(206, 160, 'var(--accent)', 'var(--accent)', nameOf(route.ingressNodeUid), `${listen} · ingress`, '#fff', '#e8fbfe') +
+            arrow(366, 446) +
+            box(446, 160, 'var(--surface2)', 'var(--v6)', nameOf(route.egressNodeUid), 'egress', 'var(--ink)', 'var(--v6)') +
+            arrow(606, 684) +
+            box(684, 68, 'var(--surface2)', 'var(--line)', 'target', `${route.targetPort}`, 'var(--soft)', 'var(--faint)') +
+            `<text x="286" y="26" text-anchor="middle" font-size="10.5" fill="var(--accent)" font-family="var(--mono)">QUIC mesh</text>`;
+
+        return `<svg viewBox="0 0 ${w} ${h}" width="100%" style="max-width:${w}px;height:auto;font-family:inherit">` +
+            '<defs><marker id="ffxar" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="var(--faint)" /></marker></defs>' +
+            `${parts}</svg>`;
     }
 
     /**

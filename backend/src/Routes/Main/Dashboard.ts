@@ -9,7 +9,6 @@ import {
     StatusCodes
 } from 'flyingfish_schemas';
 import {isFlyingFishUserLogin} from '../../Application/Server/FlyingFishRouteCheckUserLogin.js';
-import {HimHIP} from './Dashboard/HimHIP.js';
 import {Info} from './Dashboard/Info.js';
 import {PublicIPBlacklistCheck} from './Dashboard/PublicIPBlacklistCheck.js';
 
@@ -66,22 +65,6 @@ export class Dashboard extends DefaultRoute {
             },
             {
                 description: 'Check the public IP against the RBL blacklists'
-            }
-        );
-
-        this._get(
-            '/json/dashboard/refrechhimhip',
-            false,
-            async(req): Promise<DefaultReturn> => {
-                if (isFlyingFishUserLogin(req)) {
-                    return HimHIP.refrechHimHIP();
-                }
-
-                return {statusCode: StatusCodes.UNAUTHORIZED};
-            },
-            {
-                description: 'Request a HimHIP data refresh',
-                responseBodySchema: SchemaDefaultReturn
             }
         );
 

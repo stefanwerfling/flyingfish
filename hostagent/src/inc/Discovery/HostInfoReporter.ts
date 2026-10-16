@@ -1,4 +1,4 @@
-import {HimHIPData} from 'flyingfish_schemas';
+import {HostInfo} from 'flyingfish_schemas';
 
 /**
  * The registry secret header the Hub authenticates service parts with.
@@ -12,7 +12,7 @@ export type HostInfoFetch = (url: string, init?: {method?: string; headers?: Rec
 
 /**
  * HostInfoReporter — reports this node's host/gateway facts (from {@link HostRouteProbe})
- * to the Hub over HTTP (`POST /json/router/host-info`), replacing the former HimHIP Redis
+ * to the Hub over HTTP (`POST /json/router/host-info`), replacing the former HostInfoStore Redis
  * transport. Best-effort — a failed report is swallowed (the next reconcile retries).
  */
 export class HostInfoReporter {
@@ -38,7 +38,7 @@ export class HostInfoReporter {
      * Report the host info. Returns true on a successful POST, false on any error.
      * @param data - the probed host/gateway facts
      */
-    public async report(data: HimHIPData): Promise<boolean> {
+    public async report(data: HostInfo): Promise<boolean> {
         try {
             await this._fetch(`${this._hubUrl}/json/router/host-info`, {
                 method: 'POST',

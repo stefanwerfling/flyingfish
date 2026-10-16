@@ -6,22 +6,22 @@ import {CapabilityManifest} from './CapabilityManifest.js';
  * CA purpose for an mTLS Hub identity and self-registers so the Hub knows this node
  * runs the WAN DHCP client (udhcpc) and the LAN DHCP/RA server (dnsmasq). No database
  * and no UI of its own — config is authored via the backend's Router API.
- * @param {string} instanceId - unique id of this netdevice node instance
+ * @param {string} instanceId - unique id of this hostagent node instance
  * @returns {CapabilityManifest}
  */
-export const buildNetdeviceCapabilityManifest = (instanceId: string): CapabilityManifest => {
+export const buildHostagentCapabilityManifest = (instanceId: string): CapabilityManifest => {
     return {
         schemaVersion: '1.0.0',
         part: {
-            id: 'netdevice',
+            id: 'hostagent',
             name: 'FlyingFish Network Devices',
             version: '1.0.0',
             instanceId: instanceId,
-            roles: ['router-netdevice', 'router-netfilter']
+            roles: ['router-hostagent', 'router-netfilter']
         },
         capabilities: [
             {
-                key: 'router-netdevice',
+                key: 'router-hostagent',
                 version: '1.0.0',
                 dependsOn: [],
                 health: {

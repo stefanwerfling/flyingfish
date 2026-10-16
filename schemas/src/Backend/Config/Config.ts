@@ -68,7 +68,12 @@ export const SchemaBackendConfigOptions = SchemaConfigOptions.extend({
         // turns persistence off entirely; `maxPerSec` 0 also disables.
         nginxAccess: Vts.optional(Vts.object({
             enabled: Vts.optional(Vts.boolean()),
-            maxPerSec: Vts.optional(Vts.number())
+            maxPerSec: Vts.optional(Vts.number()),
+            // The address nginx should send its access-log syslog to. Needed when nginx runs
+            // in its OWN container (remote mode): it must target the backend's reachable
+            // address, not 127.0.0.1 (which would be nginx's own loopback). The backend binds
+            // the receiver on 0.0.0.0 regardless. Default '127.0.0.1' (same-container).
+            syslogServer: Vts.optional(Vts.string())
         }))
     })),
     // Node PKI (v2 own-PKI epic 9.4): authenticate parts by their client
@@ -91,15 +96,6 @@ export const SchemaBackendConfigOptions = SchemaConfigOptions.extend({
     })),
     himpip: Vts.optional(Vts.object({
         provider: Vts.string()
-    })),
-    // Retained for backward compatibility with existing config files only:
-    // HimHIP was folded into the netdevice part (host facts now reported over
-    // HTTP) and the standalone himhip container removed, so nothing reads
-    // use/secret anymore. Vts rejects unknown keys, so the field stays optional
-    // to keep older config.json files valid; it is never populated.
-    himhip: Vts.optional(Vts.object({
-        use: Vts.boolean(),
-        secret: Vts.string()
     })),
     flyingfish_libpath: Vts.optional(Vts.string())
 });

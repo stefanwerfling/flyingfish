@@ -1,7 +1,7 @@
 import {
     DashboardInfoResponse,
     PublicIPBlacklistCheckResponse,
-    SchemaDashboardInfoResponse, SchemaDefaultReturn,
+    SchemaDashboardInfoResponse,
     SchemaPublicIPBlacklistCheckResponse,
 } from 'flyingfish_schemas';
 import {NetFetch} from '../Net/NetFetch.js';
@@ -25,14 +25,5 @@ export class Dashboard {
         return NetFetch.getData('/json/dashboard/publicipblacklistcheck', SchemaPublicIPBlacklistCheckResponse);
     }
 
-
-    /**
-     * Refrech HimHIP data
-     */
-    public static async refrechHimHIP(): Promise<boolean> {
-        NetFetch.getData('/json/dashboard/refrechhimhip', SchemaDefaultReturn);
-
-        return true;
-    }
 
 }

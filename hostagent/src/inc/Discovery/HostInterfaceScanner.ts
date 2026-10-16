@@ -4,7 +4,7 @@ import path from 'path';
 import {AvailableInterface} from 'flyingfish_schemas';
 
 /**
- * Default sysfs network directory. Because the netdevice part runs with
+ * Default sysfs network directory. Because the hostagent part runs with
  * network_mode: host, this reflects the HOST's live NIC list — a hot-plugged USB
  * ethernet appears here (operstate=down until a cable is attached) without any
  * container restart.
@@ -26,7 +26,7 @@ const EXCLUDE_PREFIXES = ['lo', 'docker', 'veth', 'br-', 'virbr', 'flannel', 'cn
 /**
  * HostInterfaceScanner — enumerates the host's physical network interfaces by reading
  * sysfs (name, MAC, operstate) plus os.networkInterfaces() for the current IPv4. Used by
- * the netdevice part to report the available NICs to the Hub so the management UI can
+ * the hostagent part to report the available NICs to the Hub so the management UI can
  * offer a select box instead of a hand-typed MAC.
  */
 export class HostInterfaceScanner {

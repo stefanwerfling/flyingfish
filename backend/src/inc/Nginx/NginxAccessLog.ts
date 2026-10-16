@@ -1,6 +1,9 @@
+import os from 'os';
 import {Logger} from '@stefanwerfling/figtree';
+import {FlyingFishConfig} from '../../Application/Config/FlyingFishConfig.js';
 import {SysLogServer} from '../SysLogServer/SysLogServer.js';
 import {NginxAccessLogSink} from '../Log/NginxAccessLogSink.js';
+import {NginxTrafficMeter} from './NginxTrafficMeter.js';
 
 /**
  * Owns the nginx access-log syslog server. nginx's `access_log` points at this server (the
@@ -24,12 +27,28 @@ export class NginxAccessLog {
      * Start the syslog server that receives nginx access logs.
      */
     public start(): void {
-        this._syslog = new SysLogServer();
+        // Bind on 0.0.0.0 so nginx can reach us whether it runs in THIS container (local,
+        // via 127.0.0.1) or its OWN container (remote, via the backend's docker address).
+        // nginx must TARGET the advertised address: the configured one, else the backend's
+        // hostname (docker-DNS resolvable) in remote mode, else loopback.
+        const nginxConfig = FlyingFishConfig.getInstance().get()?.nginx;
+        const remote = Boolean(nginxConfig?.remote_url && nginxConfig?.secret);
+        const advertise = FlyingFishConfig.getInstance().get()?.log?.nginxAccess?.syslogServer
+            || process.env.FLYINGFISH_NGINX_ACCESSLOG_SERVER
+            || (remote ? os.hostname() : '127.0.0.1');
+
+        this._syslog = new SysLogServer({
+            port: 514,
+            address: '0.0.0.0',
+            exclusive: true,
+            advertiseAddress: advertise
+        });
         this._syslog.setOnListen((sysLogServer) => {
             Logger.getLogger().info(
-                'Liste started on: %s:%d',
+                'Listen started on: %s:%d (nginx targets %s)',
                 sysLogServer.getOptions().address,
                 sysLogServer.getOptions().port,
+                sysLogServer.getAdvertiseAddress(),
                 {
                     class: 'NginxAccessLog::start::SysLogServer::setOnListen'
                 }
@@ -50,8 +69,11 @@ export class NginxAccessLog {
             _sysLogServer,
             msg
         ) => {
+            const line = msg.toString();
             // Non-blocking hand-off: the sink rate-limits + bounds persistence (drop-on-overflow).
-            NginxAccessLogSink.getInstance().offer(msg.toString());
+            NginxAccessLogSink.getInstance().offer(line);
+            // Count per-domain request rate (O(1), unsampled) for the Routes traffic sparklines.
+            NginxTrafficMeter.getInstance().offerLine(line);
         });
 
         this._syslog.listen();

@@ -11,7 +11,7 @@ const HEADER_REGISTRY_SECRET = 'x-flyingfish-registry-secret';
 export type InterfaceFetch = (url: string, init?: {method?: string; headers?: Record<string, string>; body?: string;}) => Promise<unknown>;
 
 /**
- * Reports the live host NIC list the netdevice part discovered back to the Hub
+ * Reports the live host NIC list the hostagent part discovered back to the Hub
  * (interface discovery): POSTs to `/json/router/available-interfaces` so the management
  * UI can show a NIC select box. Best-effort — a failed report is swallowed (the next
  * reconcile retries).

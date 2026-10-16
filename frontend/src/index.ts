@@ -175,6 +175,7 @@ import {UtilRedirect} from './inc/Utils/UtilRedirect.js';
                     {key: 'groups', label: 'Groups', icon: '🗂️', group: 'cluster', make: (): BasePage => new ClusterView('groups')},
                     {key: 'enrollment', label: 'Add a node', icon: '➕', group: 'cluster', make: (): BasePage => new ClusterView('enrollment')},
                     {key: 'topology', label: 'Topology', icon: '🕸️', group: 'cluster', make: (): BasePage => new ClusterView('topology')},
+                    {key: 'tunnels', label: 'Tunnels', icon: '🚇', group: 'cluster', make: (): BasePage => new ClusterView('tunnels')},
                     {key: 'users', label: 'Users & RBAC', icon: '👥', group: 'access', make: (): BasePage => new UsersPage()},
                     {key: 'pki', label: 'PKI (CA)', icon: '🔐', group: 'access', make: (): BasePage => new PkiPage()}
                 ]
@@ -213,9 +214,15 @@ import {UtilRedirect} from './inc/Utils/UtilRedirect.js';
                             ]
                         },
                         {
+                            // Shown in BOTH modes: in router mode the Router page manages the
+                            // host NICs (roles/addressing/NAT); in attach mode it renders a
+                            // read-only interface view with the firewall / port-forwarding panel
+                            // still editable. UpnpNat is a router-mode-only feature.
                             key: 'router', label: 'Router', icon: '🧭', leaves: [
                                 {key: 'router', label: 'Router', icon: '🧭', make: (): BasePage => new RouterPage()},
-                                {key: 'upnpnat', label: 'UpnpNat', icon: '🗺️', make: (): BasePage => new UpnpNatPage()}
+                                ...(getNodeMode() === 'router'
+                                    ? [{key: 'upnpnat', label: 'UpnpNat', icon: '🗺️', make: (): BasePage => new UpnpNatPage()}]
+                                    : [])
                             ]
                         },
                         {

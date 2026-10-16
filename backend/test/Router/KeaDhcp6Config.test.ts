@@ -2,7 +2,7 @@
  * Tests for the Kea DHCPv6 prefix-delegation server helpers (Pi-router epic — ULA-PD
  * server). Pure/data-level: the kea-dhcp6 config (subnet6 + pd-pools, no shell-out hook),
  * the ULA→PD derivation, the memfile lease parser (delegated prefixes), and the neighbour
- * MAC→link-local resolver the netdevice part uses to route delegated prefixes. These pin
+ * MAC→link-local resolver the hostagent part uses to route delegated prefixes. These pin
  * the real Kea memfile6 CSV / `ip -6 neigh` formats the netns PD sim (run-pd.sh) exercises
  * live against a real kernel.
  */
@@ -48,7 +48,7 @@ describe('buildKeaDhcp6Config', () => {
         expect(subnet.subnet).toBe('fd00:50::/64');
         expect(subnet['pd-pools'][0]).toEqual({prefix: 'fd00:50:1::', 'prefix-len': 48, 'delegated-len': 60});
 
-        // Route installation is done in netdevice code (watching the lease file), so NO
+        // Route installation is done in hostagent code (watching the lease file), so NO
         // run_script hook / shell-out is wired — nothing for a downstream to inject into.
         expect(parsed.Dhcp6['hooks-libraries']).toBeUndefined();
     });

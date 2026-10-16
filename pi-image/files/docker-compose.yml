@@ -6,18 +6,18 @@
 #  - Every service uses `image:` with the LOCAL baked tag; NO `build:` — images
 #    are pre-loaded by firstboot.sh from /opt/flyingfish/flyingfish.tar.
 #  - Secrets come from /opt/flyingfish/.env (generated on first boot).
-#  - netfilter + netdevice run with network_mode: host + NET_ADMIN.
+#  - netfilter + hostagent run with network_mode: host + NET_ADMIN.
 #
 # REMOVED from the stack entirely (no longer in the codebase):
 #   - influxdb  : metrics timeseries — removed; the request-stream chart is gone.
 #   - redis     : all inter-service IPC moved to HTTP; sessions are in-process.
-#   - himhip    : folded into netdevice (host facts reported over HTTP).
+#   - hostinfo    : folded into hostagent (host facts reported over HTTP).
 # DROPPED for RAM (still optional for a single-node router):
 #   - clusterserver : cluster mesh, not needed on a single node.
 #   - sshserver / ddnsserver : SSH-tunnel + DynDNS-client features, optional.
 # Re-add the optional ones (and give the box more RAM, e.g. a Pi 4/5) if you want
 # the full feature set. Core router keeps: mariadb, backend, pkiserver,
-# nginxserver, dnsserver (LAN resolver), netfilter, netdevice.
+# nginxserver, dnsserver (LAN resolver), netfilter, hostagent.
 
 services:
   mariadb:
@@ -211,13 +211,13 @@ services:
       flyingfish:
         condition: service_healthy
 
-  netdevice:
-    image: flyingfish_netdevice:v1.1.13
-    container_name: flyingfish_netdevice
+  hostagent:
+    image: flyingfish_hostagent:v1.1.13
+    container_name: flyingfish_hostagent
     restart: unless-stopped
     volumes:
       - flyingfish:/var/lib/flyingfish:ro
-      - flyingfishNetdevicePki:/var/lib/flyingfish-pki
+      - flyingfishHostagentPki:/var/lib/flyingfish-pki
       - flyingfishPkiBootstrap:/var/lib/flyingfish-pki-bootstrap
     environment:
       FLYINGFISH_LOGGING_LEVEL: "${LOGGING_LEVEL}"
@@ -254,7 +254,7 @@ volumes:
     driver: local
   flyingfishNginxPki:
     driver: local
-  flyingfishNetdevicePki:
+  flyingfishHostagentPki:
     driver: local
   flyingfishPkiBootstrap:
     driver: local

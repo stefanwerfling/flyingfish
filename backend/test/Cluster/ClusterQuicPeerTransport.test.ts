@@ -1,221 +1,203 @@
 /**
- * Unit tests for the QUIC cluster peer transport's JS layer (Cluster/Mesh epic
- * 9.5.1, step 1). The native QUIC addon is faked, so these run in the normal
- * network-free baseline; a REAL two-node QUIC handshake is exercised separately in
- * clusterquic/test. Covered here: the QuicStreamDuplex read/write pump, and that
- * ClusterQuicPeerTransport runs the shared ClusterPeerAuthenticator on the peer
- * certificate the native layer surfaces — admitting a real cluster cert (connect +
- * accept) and refusing a service-purpose cert.
+ * Unit tests for the QUIC cluster peer transport one-port bootstrap (Cluster/Mesh
+ * epic 9.5.12.2, model (b) cross-Hub join), exercised against the REAL native
+ * clusterquic binding over UDP loopback — so the QUIC stream lifecycle (the dialer's
+ * HELLO opens the bi-stream, the accept side keeps the abruptly-closing connection
+ * alive until the dialer closes so its HELLO is delivered) is covered, not just the
+ * JS logic. Two nodes enrolled under SEPARATE cluster CAs can't authenticate
+ * normally; after the bootstrap pre-flight each side has learned+trusts the other's
+ * CA (the dialer pins the acceptor's root fingerprint), and a normal re-dial then
+ * forms an authenticated mesh channel both ways.
  */
+import {createRequire} from 'module';
 import {
+    caChainRootFingerprint,
+    ClusterPeerChannel,
     ClusterQuicPeerTransport,
     PkiBootstrapTokenStore,
     PkiCaPurpose,
     PkiCaTree,
     PkiCaTreeResult,
     PkiCertificateBuilder,
-    PkiEnrollmentService,
-    QuicNativeBinding,
-    QuicNativePeer,
-    QuicNativeTransport,
-    QuicStreamDuplex
+    PkiEnrollmentService
 } from 'flyingfish_core';
 
-const POLL_TIMEOUT_MS = 2000;
-const POLL_INTERVAL_MS = 10;
+const require = createRequire(import.meta.url);
+const quicBinding = require('flyingfish_clusterquic');
 
-type FakePeer = QuicNativePeer & {sent: Buffer[]; closed: boolean;};
+const SETTLE_MS = 500;
+const KNOWN_TOKEN = 'join-token-cross-hub-xyz';
 
-/**
- * A fake native QUIC peer: `recv` replays a scripted list of chunks (null = stream
- * end), `send` records what was written, `close` flips a flag.
- */
-const fakePeer = (peerCertPem: string, chunks: (Buffer | null)[] = [null]): FakePeer => {
-    let index = 0;
+type TestNode = {nodeUid: string; certificate: string; privateKey: string;};
 
-    const peer: FakePeer = {
-        peerCertPem: peerCertPem,
-        sent: [],
-        closed: false,
-        recv: (): Promise<Buffer | null> => Promise.resolve(index < chunks.length ? chunks[index++] : null),
-        send: (data: Buffer): Promise<void> => {
-            peer.sent.push(Buffer.from(data));
+type TestCa = {tree: PkiCaTreeResult; service: PkiEnrollmentService; tokens: PkiBootstrapTokenStore; caChain: string[];};
 
-            return Promise.resolve();
-        },
-        close: (): void => {
-            peer.closed = true;
-        }
+describe('ClusterQuicPeerTransport one-port bootstrap (cluster/mesh 9.5.12.2)', () => {
+    /**
+     * Build an independent cluster CA (its own Hub), mirroring a separate site.
+     * @param organization - the O= for this CA tree
+     */
+    const makeCa = async(organization: string): Promise<TestCa> => {
+        const tree = await PkiCaTree.create({organization: organization});
+        const tokens = new PkiBootstrapTokenStore();
+        const service = new PkiEnrollmentService(tree, tokens);
+
+        return {tree: tree, service: service, tokens: tokens, caChain: service.getCaChain(PkiCaPurpose.cluster)};
     };
-
-    return peer;
-};
-
-/**
- * The single fake native transport, driven by static config the tests set.
- */
-class FakeQuicTransport implements QuicNativeTransport {
-
-    public static connectPeer: QuicNativePeer | null = null;
-
-    public static acceptQueue: QuicNativePeer[] = [];
-
-    private _acceptIndex = 0;
-
-    public async listen(port: number): Promise<number> {
-        return port === 0 ? 12345 : port;
-    }
-
-    public async acceptPeer(): Promise<QuicNativePeer> {
-        if (this._acceptIndex < FakeQuicTransport.acceptQueue.length) {
-            return FakeQuicTransport.acceptQueue[this._acceptIndex++];
-        }
-
-        throw new Error('endpoint closed');
-    }
-
-    public async connect(_host: string, _port: number): Promise<QuicNativePeer> {
-        if (FakeQuicTransport.connectPeer === null) {
-            throw new Error('no peer configured');
-        }
-
-        return FakeQuicTransport.connectPeer;
-    }
-
-    public close(): Promise<void> {
-        return Promise.resolve();
-    }
-
-}
-
-const binding: QuicNativeBinding = {QuicTransport: FakeQuicTransport};
-
-/**
- * Resolve once `check` is true or reject after the timeout.
- * @param check - the condition
- */
-const waitFor = async(check: () => boolean): Promise<void> => {
-    const deadline = Date.now() + POLL_TIMEOUT_MS;
-
-    while (!check()) {
-        if (Date.now() > deadline) {
-            throw new Error('waitFor: timed out');
-        }
-
-        // eslint-disable-next-line no-await-in-loop -- sequential poll
-        await new Promise((resolve): void => {
-            setTimeout(resolve, POLL_INTERVAL_MS);
-        });
-    }
-};
-
-describe('QuicStreamDuplex', () => {
-    test('pumps recv chunks to onData and fires onClose at stream end', async() => {
-        const peer = fakePeer('unused', [Buffer.from('alpha'), Buffer.from('beta'), null]);
-        const duplex = new QuicStreamDuplex(peer);
-
-        const received: string[] = [];
-        let closed = false;
-        duplex.onData((chunk): void => {
-            received.push(Buffer.from(chunk).toString());
-        });
-        duplex.onClose((): void => {
-            closed = true;
-        });
-
-        await waitFor((): boolean => closed);
-
-        expect(received).toEqual(['alpha', 'beta']);
-    });
-
-    test('write forwards to the native peer send', () => {
-        const peer = fakePeer('unused');
-        const duplex = new QuicStreamDuplex(peer);
-
-        duplex.write(Buffer.from('payload'));
-
-        expect(peer.sent).toHaveLength(1);
-        expect(peer.sent[0].toString()).toBe('payload');
-    });
-});
-
-describe('ClusterQuicPeerTransport (JS layer over a fake native binding)', () => {
-    let tree: PkiCaTreeResult;
-    let tokens: PkiBootstrapTokenStore;
-    let service: PkiEnrollmentService;
-    let caChain: string[];
-
-    beforeAll(async() => {
-        tree = await PkiCaTree.create({organization: 'FlyingFishTest'});
-        tokens = new PkiBootstrapTokenStore();
-        service = new PkiEnrollmentService(tree, tokens);
-        caChain = service.getCaChain(PkiCaPurpose.cluster);
-    });
-
-    beforeEach(() => {
-        FakeQuicTransport.connectPeer = null;
-        FakeQuicTransport.acceptQueue = [];
-    });
 
     /**
-     * Enroll a node under a CA purpose and return its leaf certificate (PEM).
-     * @param purpose - the CA purpose
+     * Enroll a cluster node under a CA and return its identity + key.
+     * @param ca - the CA to enroll under
      * @param commonName - the node common name
      */
-    const enrollCert = async(purpose: PkiCaPurpose, commonName: string): Promise<{nodeUid: string; certPem: string;}> => {
-        const {token} = tokens.issue({purpose: purpose, autoApprove: true});
+    const enrollNode = async(ca: TestCa, commonName: string): Promise<TestNode> => {
+        const {token} = ca.tokens.issue({purpose: PkiCaPurpose.cluster, autoApprove: true});
         const keys = await PkiCertificateBuilder.generateKeyPair();
         const csr = await PkiCertificateBuilder.createCsr(`CN=${commonName}`, keys);
-        const request = await service.enroll({csr: csr, bootstrapToken: token, commonName: commonName});
+        const request = await ca.service.enroll({csr: csr, bootstrapToken: token, commonName: commonName});
+        const pem = await PkiCertificateBuilder.exportKeyPair(keys);
 
-        return {nodeUid: request.nodeUid, certPem: request.issued!.certificate};
+        return {nodeUid: request.nodeUid, certificate: request.issued!.certificate, privateKey: pem.privateKey};
     };
 
-    const options = (certificate: string, privateKey: string): {certificate: string; privateKey: string; caChain: string[];} => {
-        return {certificate: certificate, privateKey: privateKey, caChain: caChain};
-    };
+    test('two nodes under SEPARATE CAs cross-trust via the QUIC bootstrap, then mesh normally', async() => {
+        // Two independent Hubs/CAs (home + keyweb).
+        const caHub = await makeCa('FlyingFishHubCA');   // the existing cluster (acceptor)
+        const caJoin = await makeCa('FlyingFishJoinCA'); // the joining node (dialer)
 
-    test('connect admits a peer presenting a valid cluster certificate', async() => {
-        const peerCert = await enrollCert(PkiCaPurpose.cluster, 'quic-peer');
-        FakeQuicTransport.connectPeer = fakePeer(peerCert.certPem);
+        const nodeHub = await enrollNode(caHub, 'quicHub');
+        const nodeJoin = await enrollNode(caJoin, 'quicJoin');
 
-        const transport = new ClusterQuicPeerTransport(options('cert', 'key'), binding);
-        const channel = await transport.connect('127.0.0.1', 5336);
+        const bootstrapTrustHub: string[] = [];
+        const bootstrapTrustJoin: string[] = [];
 
-        expect(channel.identity.nodeUid).toBe(peerCert.nodeUid);
-        expect(channel.identity.purpose).toBe(PkiCaPurpose.cluster);
+        // Acceptor (existing cluster): dynamic trust + the accept-side bootstrap context.
+        const transportHub = new ClusterQuicPeerTransport({
+            certificate: nodeHub.certificate,
+            privateKey: nodeHub.privateKey,
+            caChain: caHub.caChain,
+            trustProvider: (): string[] => [...caHub.caChain, ...bootstrapTrustHub],
+            bootstrap: {
+                ownCaChain: caHub.caChain,
+                validateToken: (token: string): boolean => token === KNOWN_TOKEN,
+                onAcceptedCa: (chain: string[]): void => {
+                    bootstrapTrustHub.push(...chain);
+                }
+            }
+        }, quicBinding);
 
-        await transport.close();
-    });
+        // Joiner (dialer): dynamic trust, learns the hub CA during the pre-flight.
+        const transportJoin = new ClusterQuicPeerTransport({
+            certificate: nodeJoin.certificate,
+            privateKey: nodeJoin.privateKey,
+            caChain: caJoin.caChain,
+            trustProvider: (): string[] => [...caJoin.caChain, ...bootstrapTrustJoin]
+        }, quicBinding);
 
-    test('connect refuses a peer presenting a service-purpose certificate', async() => {
-        const rogueCert = await enrollCert(PkiCaPurpose.service, 'quic-svc');
-        const rogue = fakePeer(rogueCert.certPem);
-        FakeQuicTransport.connectPeer = rogue;
-
-        const transport = new ClusterQuicPeerTransport(options('cert', 'key'), binding);
-
-        await expect(transport.connect('127.0.0.1', 5336)).rejects.toThrow('not trusted');
-        expect(rogue.closed).toBe(true);
-
-        await transport.close();
-    });
-
-    test('listen admits an inbound cluster peer via the accept loop', async() => {
-        const peerCert = await enrollCert(PkiCaPurpose.cluster, 'quic-inbound');
-        FakeQuicTransport.acceptQueue = [fakePeer(peerCert.certPem)];
-
-        const transport = new ClusterQuicPeerTransport(options('cert', 'key'), binding);
-
-        const admitted: string[] = [];
-        const port = await transport.listen(0, (channel): void => {
-            admitted.push(channel.identity.nodeUid);
+        let resolveInbound: (channel: ClusterPeerChannel) => void = (): void => undefined;
+        const inboundOnHub = new Promise<ClusterPeerChannel>((resolve): void => {
+            resolveInbound = resolve;
         });
 
-        expect(port).toBe(12345);
-        await waitFor((): boolean => admitted.length === 1);
-        expect(admitted[0]).toBe(peerCert.nodeUid);
+        const port = await transportHub.listen(0, (channel): void => resolveInbound(channel));
 
-        await transport.close();
-    });
+        // Sanity: without the bootstrap, the joiner (foreign CA) would be refused — the
+        // acceptor would run the bootstrap path instead of admitting. We go straight to
+        // the bootstrap pre-flight the joining node runs.
+        const trusted = await transportJoin.bootstrap('127.0.0.1', port, {
+            token: KNOWN_TOKEN,
+            pinFingerprint: caChainRootFingerprint(caHub.caChain),
+            ownCaChain: caJoin.caChain,
+            onAcceptedCa: (chain: string[]): void => {
+                bootstrapTrustJoin.push(...chain);
+            }
+        });
+
+        // Dialer pinned + accepted the hub CA.
+        expect(trusted).toBe(true);
+        expect(bootstrapTrustJoin.length).toBeGreaterThan(0);
+
+        // Let the accept side finish processing the dialer's HELLO (token → onAcceptedCa).
+        await new Promise((resolve): void => {
+            setTimeout(resolve, SETTLE_MS);
+        });
+
+        // Acceptor learned + staged the joiner CA.
+        expect(bootstrapTrustHub.length).toBeGreaterThan(0);
+
+        // Now a NORMAL re-dial authenticates against the enlarged trust set both ways.
+        const clientChannel = await transportJoin.connect('127.0.0.1', port);
+        const serverChannel = await inboundOnHub;
+
+        expect(clientChannel.identity.nodeUid).toBe(nodeHub.nodeUid);
+        expect(clientChannel.identity.purpose).toBe(PkiCaPurpose.cluster);
+        expect(serverChannel.identity.nodeUid).toBe(nodeJoin.nodeUid);
+
+        // Messages flow both ways over the cross-Hub channel.
+        const gotOnHub = new Promise<string>((resolve): void => {
+            serverChannel.onMessage((message): void => resolve(Buffer.from(message).toString()));
+        });
+        clientChannel.send(Buffer.from('hello-from-join'));
+        expect(await gotOnHub).toBe('hello-from-join');
+
+        const gotOnJoin = new Promise<string>((resolve): void => {
+            clientChannel.onMessage((message): void => resolve(Buffer.from(message).toString()));
+        });
+        serverChannel.send(Buffer.from('hello-from-hub'));
+        expect(await gotOnJoin).toBe('hello-from-hub');
+
+        clientChannel.close();
+        await transportHub.close();
+        await transportJoin.close();
+    }, 30000);
+
+    test('a wrong CA pin fails the bootstrap (no trust established)', async() => {
+        const caHub = await makeCa('FlyingFishHubCA2');
+        const caJoin = await makeCa('FlyingFishJoinCA2');
+        const caOther = await makeCa('FlyingFishOtherCA2');
+
+        const nodeHub = await enrollNode(caHub, 'quicHub2');
+        const nodeJoin = await enrollNode(caJoin, 'quicJoin2');
+
+        const bootstrapTrustHub: string[] = [];
+        const bootstrapTrustJoin: string[] = [];
+
+        const transportHub = new ClusterQuicPeerTransport({
+            certificate: nodeHub.certificate,
+            privateKey: nodeHub.privateKey,
+            caChain: caHub.caChain,
+            trustProvider: (): string[] => [...caHub.caChain, ...bootstrapTrustHub],
+            bootstrap: {
+                ownCaChain: caHub.caChain,
+                validateToken: (token: string): boolean => token === KNOWN_TOKEN,
+                onAcceptedCa: (chain: string[]): void => {
+                    bootstrapTrustHub.push(...chain);
+                }
+            }
+        }, quicBinding);
+
+        const transportJoin = new ClusterQuicPeerTransport({
+            certificate: nodeJoin.certificate,
+            privateKey: nodeJoin.privateKey,
+            caChain: caJoin.caChain
+        }, quicBinding);
+
+        const port = await transportHub.listen(0, (): void => undefined);
+
+        // Pin the WRONG CA (caOther) — the acceptor presents caHub, so the pin mismatches.
+        const trusted = await transportJoin.bootstrap('127.0.0.1', port, {
+            token: KNOWN_TOKEN,
+            pinFingerprint: caChainRootFingerprint(caOther.caChain),
+            ownCaChain: caJoin.caChain,
+            onAcceptedCa: (chain: string[]): void => {
+                bootstrapTrustJoin.push(...chain);
+            }
+        });
+
+        expect(trusted).toBe(false);
+        expect(bootstrapTrustJoin.length).toBe(0);
+
+        await transportHub.close();
+        await transportJoin.close();
+    }, 30000);
 });

@@ -102,6 +102,20 @@ body.ffx-full .content-wrapper .col-12 { padding: 0 !important; }
 .ffx-empty { padding: 40px 16px; text-align: center; color: var(--faint); font-size: 13px; }
 .ffx-eyebrow { font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--faint); margin: 0 0 12px; }
 
+/* L4 tunnel rows (ClusterView · tunnels section) — a rule-row panel, not cards:
+   a tunnel is a directional rule, so it reads as one scannable line. */
+.ffx-trows { display: flex; flex-direction: column; }
+.ffx-trow { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-top: 1px solid var(--line); font-size: 13.5px; }
+.ffx-trow:first-child { border-top: none; }
+.ffx-led { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+.ffx-led.up { background: var(--good); box-shadow: 0 0 0 3px color-mix(in srgb, var(--good) 20%, transparent); }
+.ffx-led.off { background: var(--faint); }
+.ffx-tmap { font-family: var(--mono); font-size: 12.5px; display: flex; align-items: center; gap: 7px; flex-wrap: wrap; color: var(--ink); }
+.ffx-tmap .ar { color: var(--faint); }
+.ffx-tmap .dst { color: var(--accent); }
+.ffx-tbdgs { display: flex; gap: 6px; margin-left: auto; flex-wrap: wrap; align-items: center; }
+.ffx-flowcap { color: var(--faint); font-size: 12px; margin-top: 8px; }
+
 /* ============ whole-app nav (ClusterNav): tree replaces the admin-lte sidebar ============ */
 /* the admin-lte sidebar is always dark — the tree uses a constant dark palette here */
 .main-sidebar.ffx-sb {

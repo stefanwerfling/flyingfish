@@ -41,7 +41,7 @@ export class FlyingFishHttpServer extends HttpServer {
 
     /**
      * Skip the `/json/` rate limiter for trusted FlyingFish parts in addition to
-     * logged-in users. Parts (netdevice, nginxserver, dns, …) poll the config
+     * logged-in users. Parts (hostagent, nginxserver, dns, …) poll the config
      * endpoints on a reconcile loop and self-register with the Hub; on a host-net
      * node they all reach the backend through Docker's port-forward SNAT, so they
      * share ONE bridge-gateway source IP. figtree's default 100-requests / 15-min

@@ -1,5 +1,5 @@
 import {Config as ConfigCore} from '@stefanwerfling/figtree';
-import {ConfigOptionsNetdevice, SchemaConfigOptionsNetdevice} from 'flyingfish_schemas';
+import {ConfigOptionsHostagent, SchemaConfigOptionsHostagent} from 'flyingfish_schemas';
 import path from 'path';
 import process from 'process';
 
@@ -8,7 +8,7 @@ import process from 'process';
  */
 export enum ENV_OPTIONAL {
     LOGGING_LEVEL = 'FLYINGFISH_LOGGING_LEVEL',
-    NETDEVICE_RECONCILE_INTERVAL_MS = 'FLYINGFISH_NETDEVICE_RECONCILE_INTERVAL_MS',
+    HOSTAGENT_RECONCILE_INTERVAL_MS = 'FLYINGFISH_HOSTAGENT_RECONCILE_INTERVAL_MS',
     REGISTRY_URL = 'FLYINGFISH_REGISTRY_URL',
     REGISTRY_SECRET = 'FLYINGFISH_REGISTRY_SECRET',
     PKI_URL = 'FLYINGFISH_PKI_URL',
@@ -22,7 +22,7 @@ export enum ENV_OPTIONAL {
  * (to register + pull the WAN interface + report the lease), the node PKI block and a
  * reconcile interval.
  */
-export class Config extends ConfigCore<ConfigOptionsNetdevice> {
+export class Config extends ConfigCore<ConfigOptionsHostagent> {
 
     /**
      * FlyingFish infrastructure defaults.
@@ -39,7 +39,7 @@ export class Config extends ConfigCore<ConfigOptionsNetdevice> {
      */
     public static override getInstance(): Config {
         if (!ConfigCore._instance) {
-            const instance = new Config(SchemaConfigOptionsNetdevice);
+            const instance = new Config(SchemaConfigOptionsHostagent);
             instance.setAppName('flyingfish');
             ConfigCore._instance = instance;
         }
@@ -52,12 +52,12 @@ export class Config extends ConfigCore<ConfigOptionsNetdevice> {
      * @param aConfig
      * @protected
      */
-    protected override _loadEnv(aConfig: ConfigOptionsNetdevice | null): ConfigOptionsNetdevice | null {
+    protected override _loadEnv(aConfig: ConfigOptionsHostagent | null): ConfigOptionsHostagent | null {
         let config = aConfig;
 
         if (config === null) {
             config = {
-                netdevice: {
+                hostagent: {
                     reconcileIntervalMs: Config.DEFAULT_RECONCILE_INTERVAL_MS
                 }
             };
@@ -65,12 +65,12 @@ export class Config extends ConfigCore<ConfigOptionsNetdevice> {
 
         // reconcile interval ------------------------------------------------------------------------------------------
 
-        if (process.env[ENV_OPTIONAL.NETDEVICE_RECONCILE_INTERVAL_MS]) {
-            if (!config.netdevice) {
-                config.netdevice = {};
+        if (process.env[ENV_OPTIONAL.HOSTAGENT_RECONCILE_INTERVAL_MS]) {
+            if (!config.hostagent) {
+                config.hostagent = {};
             }
 
-            config.netdevice.reconcileIntervalMs = parseInt(process.env[ENV_OPTIONAL.NETDEVICE_RECONCILE_INTERVAL_MS]!, 10) ||
+            config.hostagent.reconcileIntervalMs = parseInt(process.env[ENV_OPTIONAL.HOSTAGENT_RECONCILE_INTERVAL_MS]!, 10) ||
                 Config.DEFAULT_RECONCILE_INTERVAL_MS;
         }
 
@@ -112,7 +112,7 @@ export class Config extends ConfigCore<ConfigOptionsNetdevice> {
      * @param config
      * @protected
      */
-    protected override _setDefaults(config: ConfigOptionsNetdevice | null): ConfigOptionsNetdevice | null {
+    protected override _setDefaults(config: ConfigOptionsHostagent | null): ConfigOptionsHostagent | null {
         if (config === null) {
             return null;
         }
@@ -121,8 +121,8 @@ export class Config extends ConfigCore<ConfigOptionsNetdevice> {
             config.flyingfish_libpath = Config.DEFAULT_FF_DIR;
         }
 
-        if (!config.netdevice) {
-            config.netdevice = {
+        if (!config.hostagent) {
+            config.hostagent = {
                 reconcileIntervalMs: Config.DEFAULT_RECONCILE_INTERVAL_MS
             };
         }

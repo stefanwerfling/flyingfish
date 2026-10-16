@@ -906,7 +906,7 @@ export class NginxConfigBuilder {
             if (syslog && syslog.isRunning()) {
                 aServer.addVariable(
                     'access_log',
-                    `syslog:server=${syslog.getOptions().address}:${syslog.getOptions().port},` +
+                    `syslog:server=${syslog.getAdvertiseAddress()}:${syslog.getOptions().port},` +
                     `tag=${NginxConfigBuilder.SYSLOG_TAG} ` +
                     `ff_s_accesslogs_${streamCollects.listen.id}`
                 );
@@ -1027,7 +1027,7 @@ export class NginxConfigBuilder {
                 if (syslog && syslog.isRunning()) {
                     aServer.addVariable(
                         'access_log',
-                        `syslog:server=${syslog.getOptions().address}:${syslog.getOptions().port},` +
+                        `syslog:server=${syslog.getAdvertiseAddress()}:${syslog.getOptions().port},` +
                         `tag=${NginxConfigBuilder.SYSLOG_TAG} ` +
                         `ff_h_accesslogs_${httpSubCollect.http.id}`
                     );
@@ -1509,7 +1509,7 @@ export class NginxConfigBuilder {
             if (syslog && syslog.isRunning()) {
                 dServer.addVariable(
                     'access_log',
-                    `syslog:server=${syslog.getOptions().address}:${syslog.getOptions().port},` +
+                    `syslog:server=${syslog.getAdvertiseAddress()}:${syslog.getOptions().port},` +
                     `tag=${NginxConfigBuilder.SYSLOG_TAG} ` +
                     'ff_h_accesslogs_0'
                 );

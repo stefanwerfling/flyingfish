@@ -18,7 +18,7 @@ const DEFAULT_HEARTBEAT_MS = 30000;
 /**
  * Per-request timeout for a registry call. Bounds the initial register/heartbeat so a
  * slow or not-yet-ready hub can never block a part's startup: startHubRegistration awaits
- * the first register before the part sets up its real work (e.g. netdevice spawns dnsmasq
+ * the first register before the part sets up its real work (e.g. hostagent spawns dnsmasq
  * only afterwards), so an unbounded request would stall the whole part.
  */
 const REQUEST_TIMEOUT_MS = 8000;

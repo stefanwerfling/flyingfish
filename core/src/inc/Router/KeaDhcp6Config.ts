@@ -1,7 +1,7 @@
 /**
  * Kea DHCPv6 prefix-delegation (PD) server config generator (Pi-router epic — ULA-PD
  * server). dnsmasq cannot delegate prefixes from a local pool (it is only a PD client /
- * relay), so for `pd-server` LAN interfaces the netdevice part runs `kea-dhcp6` alongside
+ * relay), so for `pd-server` LAN interfaces the hostagent part runs `kea-dhcp6` alongside
  * dnsmasq: dnsmasq keeps doing IPv4 DHCP + IPv6 RA (SLAAC for direct clients), while Kea
  * hands DHCPv6-PD prefixes to DOWNSTREAM routers (e.g. a mesh node) from a private ULA
  * pool. The delegated prefixes are ULA, so they still reach the internet via the WAN
@@ -50,7 +50,7 @@ export type KeaPdLan = {
  * `fd00:50::1/64`). The on-link subnet is the ULA's /64; the delegation pool is
  * `<base>:1::/48` (disjoint from the on-link /64, since that lives in `<base>:0::`),
  * delegating /60s downstream. Returns null if the ULA is not the expected `<base>::<host>`
- * form. Pure — the netdevice part feeds it the ULA + interface.
+ * form. Pure — the hostagent part feeds it the ULA + interface.
  * @param iface - the LAN interface (e.g. `eth1`)
  * @param ula - the link ULA in CIDR form (e.g. `fd00:50::1/64`)
  * @param leaseSeconds - the delegated-prefix lifetime
@@ -82,7 +82,7 @@ export const deriveKeaPdLan = (iface: string, ula: string, leaseSeconds: number)
  * Build the `kea-dhcp6` JSON config for the given `pd-server` LANs. Returns '' when there
  * are none (the runner then starts no Kea). Each LAN becomes a `subnet6` with a `pd-pools`
  * entry. Kea only DELEGATES here — it does not install routes (no run_script hook, no
- * shell-out): the netdevice part watches the memfile lease database (`leaseFile`) and
+ * shell-out): the hostagent part watches the memfile lease database (`leaseFile`) and
  * installs the routes itself in code, so there is no script for an untrusted downstream to
  * inject into.
  * @param lans - the pd-server LANs
@@ -108,7 +108,7 @@ export const buildKeaDhcp6Config = (lans: KeaPdLan[], leaseFile: string): string
 
     // Advertise renew (T1) + rebind (T2) timers so the downstream router RENEWS its PD lease
     // well before it expires. Without them a client may only re-request at (or after) expiry,
-    // leaving a window where the lease is gone from Kea and the netdevice part tears down the
+    // leaving a window where the lease is gone from Kea and the hostagent part tears down the
     // delegated-prefix route — i.e. downstream IPv6 drops until the next solicit. T1 = half,
     // T2 = 0.8 of the lifetime (the standard split); preferred < valid.
     const validLifetime = lans[0].leaseSeconds;
@@ -171,7 +171,7 @@ const KEA_LEASE_STATE_DEFAULT = '0';
 /**
  * Parse Kea's memfile6 lease database (CSV) and return the valid DELEGATED prefixes
  * (IA_PD leases). Parses by HEADER name (robust to column order / Kea version). Malformed
- * rows are skipped. Pure — the netdevice part watches the file and installs a route per
+ * rows are skipped. Pure — the hostagent part watches the file and installs a route per
  * returned prefix.
  * @param csv - the memfile CSV content
  */
@@ -226,7 +226,7 @@ export const parseKeaPdLeases = (csv: string): KeaPdLease[] => {
 /**
  * Resolve a hardware address to its link-local (fe80::) next-hop from `ip -6 neigh` output.
  * Prefers a link-local entry (routes to a delegated prefix must go via the router's
- * link-local). Returns '' if the MAC is not found. Pure — the netdevice part feeds it the
+ * link-local). Returns '' if the MAC is not found. Pure — the hostagent part feeds it the
  * command output.
  * @param neighOutput - the `ip -6 neigh` output
  * @param hwaddr - the hardware address to match (any case)

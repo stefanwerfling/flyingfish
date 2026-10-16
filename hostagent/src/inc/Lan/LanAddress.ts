@@ -17,7 +17,7 @@ function runIp(args: string[]): Promise<{ok: boolean; stderr: string;}> {
  * Ensure a LAN interface is up and carries its configured static IPv4 address (the LAN
  * gateway / subnet the DHCP clients are routed through). dnsmasq only serves on an
  * interface that already owns an address in the served subnet, and — unlike the WAN
- * interface (udhcpc) — nothing else assigns the LAN address, so the netdevice part sets
+ * interface (udhcpc) — nothing else assigns the LAN address, so the hostagent part sets
  * it here. Idempotent: an "already assigned" error (EEXIST) is treated as success.
  * @param iface - the LAN interface name
  * @param address - the static IPv4 address
@@ -48,7 +48,7 @@ export async function ensureLanAddress(iface: string, address: string, prefix: n
     // Idempotent: both iproute2 ("File exists") and the netlink-style ("Address already
     // assigned") messages mean the address is already present — treat as success.
     if (!result.ok && !(/File exists|already assigned/iu).test(result.stderr)) {
-        Logger.getLogger().warn(`Netdevice LAN: could not set ${address}/${prefix} on ${iface}: ${result.stderr.trim()}`);
+        Logger.getLogger().warn(`Hostagent LAN: could not set ${address}/${prefix} on ${iface}: ${result.stderr.trim()}`);
     }
 }
 
@@ -63,7 +63,7 @@ async function addIpv6(iface: string, cidr: string, extraArgs: string[] = []): P
     const result = await runIp(['-6', 'addr', 'add', cidr, 'dev', iface, ...extraArgs]);
 
     if (!result.ok && !(/File exists|already assigned/iu).test(result.stderr)) {
-        Logger.getLogger().warn(`Netdevice LAN: could not set ${cidr} on ${iface}: ${result.stderr.trim()}`);
+        Logger.getLogger().warn(`Hostagent LAN: could not set ${cidr} on ${iface}: ${result.stderr.trim()}`);
     }
 }
 

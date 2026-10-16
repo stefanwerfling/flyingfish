@@ -14,7 +14,7 @@ A single `dist/flyingfish-pi.img.xz` that, on first boot:
 2. Generates `/opt/flyingfish/.env` with fresh random secrets (DB, influx,
    redis, registry, nginx) so every flashed card is unique.
 3. Brings the whole stack up via `docker compose up -d` (systemd unit).
-4. Has IPv4 + IPv6 forwarding enabled, ready for the netfilter/netdevice router
+4. Has IPv4 + IPv6 forwarding enabled, ready for the netfilter/hostagent router
    parts to program NAT and run DHCP.
 
 ## Requirements
@@ -30,7 +30,7 @@ A single `dist/flyingfish-pi.img.xz` that, on first boot:
 ```bash
 cd pi-image
 make image
-# optional private npm proxy for the netfilter/netdevice builds:
+# optional private npm proxy for the netfilter/hostagent builds:
 make image NPM_REGISTRY_INTERN=http://host:8081/repository/npm-proxy/
 ```
 
@@ -61,11 +61,11 @@ DHCP client** (baked NetworkManager drop-in, see design notes). So:
    which socket the cable is in), configure NAT (NAT66 or DHCPv6-PD for IPv6),
    and the LAN DHCP/RA range.
 4. **Then re-plug**: WAN → your uplink/modem, LAN → your switch/clients. Only
-   now does `netdevice` take the NICs over — udhcpc on the WAN, dnsmasq (DHCP +
+   now does `hostagent` take the NICs over — udhcpc on the WAN, dnsmasq (DHCP +
    RA only; DNS is served by the FlyingFish dnsserver) on the LAN — and
    `netfilter` programs the nftables NAT/filter ruleset.
 
-Because roles are keyed by MAC, the netdevice part is completely hands-off until
+Because roles are keyed by MAC, the hostagent part is completely hands-off until
 step 3, so the dual-DHCP state above persists through the whole configure step.
 After re-plugging, reach the web UI again from a client on the **LAN** side (the
 Pi is the LAN gateway).
@@ -84,7 +84,7 @@ Pi is the LAN gateway).
   `files/docker-compose.yml` together.
 - **Router-minimal stack.** The Pi runs a slimmed 7-container profile tuned for
   the ~905 MiB Pi 3: mariadb, backend, pkiserver, nginxserver, dnsserver, and the
-  two host-network router parts (netfilter + netdevice). Redis, InfluxDB and himhip
+  two host-network router parts (netfilter + hostagent). Redis, InfluxDB and himhip
   are gone from the codebase entirely; clusterserver/sshserver/ddnsserver are
   dropped for RAM (re-add them in `files/docker-compose.yml` on a Pi 4/5).
 - **First-boot cost is pre-paid.** The nginx dhparam is baked into the `flyingfish`

@@ -2,8 +2,10 @@ import {
     RouteHttpDelete,
     RouteHttpSave,
     RoutesResponse, RouteStreamDelete, RouteStreamSave,
+    RouteTrafficResponse,
     SchemaDefaultReturn,
-    SchemaRoutesResponse
+    SchemaRoutesResponse,
+    SchemaRouteTrafficResponse
 } from 'flyingfish_schemas';
 import {NetFetch} from '../Net/NetFetch.js';
 
@@ -61,6 +63,13 @@ export class Route {
      */
     public static async getRoutes(): Promise<RoutesResponse> {
         return NetFetch.getData('/json/route/list', SchemaRoutesResponse);
+    }
+
+    /**
+     * getTraffic — per-domain request rate (live, access-log derived).
+     */
+    public static async getTraffic(): Promise<RouteTrafficResponse> {
+        return NetFetch.getData('/json/route/traffic', SchemaRouteTrafficResponse);
     }
 
     /**

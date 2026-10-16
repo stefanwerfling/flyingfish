@@ -1,6 +1,6 @@
 import {IpBlacklistServiceDB, IpLocationServiceDB} from 'flyingfish_core';
 import {DashboardInfoIpBlock, DashboardInfoResponse, StatusCodes} from 'flyingfish_schemas';
-import {HimHIP} from '../../../inc/HimHIP/HimHIP.js';
+import {HostInfoStore} from '../../../inc/HostInfo/HostInfoStore.js';
 import {HowIsMyPublicIpService} from '../../../Application/Service/HowIsMyPublicIpService.js';
 import {IpService} from '../../../Application/Service/IpService.js';
 
@@ -44,7 +44,7 @@ export class Info {
         return {
             public_ip: await HowIsMyPublicIpService.getInstance().getCurrentIp(false),
             public_ip_blacklisted: IpService.isBlacklisted,
-            host: HimHIP.getData(),
+            host: HostInfoStore.getData(),
             ipblocks: ipblocks,
             ipblock_count: ipblock_count,
             statusCode: StatusCodes.OK

@@ -35,7 +35,7 @@ export {SchemaCredentialSchemaBasic, CredentialSchemaBasic} from './Backend/Cred
 export {SchemaCredential, Credential} from './Backend/Credential/Credential.js';
 export {SchemaProviderEntry, ProviderEntry} from './Backend/Provider/ProviderEntry.js';
 export {SchemaProviderSslEntry, ProviderSslEntry} from './Backend/Provider/ProviderSslEntry.js';
-export {SchemaHimHIPData, HimHIPData} from './Backend/HimHIP/HimHIP.js';
+export {SchemaHostInfo, HostInfo, SchemaHostInfoMetrics, HostInfoMetrics} from './Backend/HostInfo/HostInfo.js';
 export {SchemaUpnpNatCacheMapping, UpnpNatCacheMapping} from './Backend/Cache/UpnpNatCache.js';
 export {SchemaDnsGlobalServer, DnsGlobalServer} from './Backend/Analysis/Dns/DnsGlobal.js';
 export {
@@ -248,6 +248,12 @@ export {
     SchemaRoutesResponse,
     RoutesResponse
 } from './Backend/Routes/Route/List.js';
+export {
+    SchemaRouteTrafficEntry,
+    RouteTrafficEntry,
+    SchemaRouteTrafficResponse,
+    RouteTrafficResponse
+} from './Backend/Routes/Route/Traffic.js';
 export {
     SchemaRouteHttpDelete,
     RouteHttpDelete
@@ -478,7 +484,7 @@ export {SchemaConfigOptionsPkiServer, ConfigOptionsPkiServer} from './PkiServer/
 export {SchemaConfigOptionsClusterServer, ConfigOptionsClusterServer} from './ClusterServer/Config/Config.js';
 export {SchemaConfigOptionsClusterDatapath, ConfigOptionsClusterDatapath} from './ClusterDatapath/Config/Config.js';
 export {SchemaConfigOptionsNetfilter, ConfigOptionsNetfilter} from './Netfilter/Config/Config.js';
-export {SchemaConfigOptionsNetdevice, ConfigOptionsNetdevice} from './Netdevice/Config/Config.js';
+export {SchemaConfigOptionsHostagent, ConfigOptionsHostagent} from './Hostagent/Config/Config.js';
 export {SchemaClusterStatusResponse, ClusterStatusResponse} from './ClusterServer/Status.js';
 export {
     SchemaClusterPeer,
@@ -587,7 +593,7 @@ export {buildDynDnsCapabilityManifest} from './Hub/DynDnsCapabilityManifest.js';
 export {buildBackendCapabilityManifest} from './Hub/BackendCapabilityManifest.js';
 export {buildPkiCapabilityManifest} from './Hub/PkiCapabilityManifest.js';
 export {buildClusterCapabilityManifest} from './Hub/ClusterCapabilityManifest.js';
-export {buildNetdeviceCapabilityManifest} from './Hub/NetdeviceCapabilityManifest.js';
+export {buildHostagentCapabilityManifest} from './Hub/HostagentCapabilityManifest.js';
 
 // PKI (EST-style enrollment endpoints, own-PKI epic 9.4)
 export {

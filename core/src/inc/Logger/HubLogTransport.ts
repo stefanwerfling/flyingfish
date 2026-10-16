@@ -7,7 +7,7 @@ import TransportStream from 'winston-transport';
 export type HubLogRecord = {
 
     /**
-     * The originating component/area (e.g. `netdevice`, `dns`, `pki`). Fixed per transport.
+     * The originating component/area (e.g. `hostagent`, `dns`, `pki`). Fixed per transport.
      */
     area: string;
 

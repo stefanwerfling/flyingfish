@@ -1,6 +1,10 @@
 import {Args, Logger} from '@stefanwerfling/figtree';
+import {X509Certificate} from 'crypto';
 import {
+    aggregateClusterCaSet,
     ClusterDatapath,
+    ClusterGossip,
+    ClusterGossipStore,
     ClusterL4AcceptedEndpoints,
     ClusterL4CompositeDialer,
     ClusterL4Proto,
@@ -14,6 +18,7 @@ import {
     ClusterL4UdpListener,
     ClusterMembership,
     ClusterMuxKind,
+    clusterTrustChain,
     ClusterPeerInfo,
     ClusterPeerMux,
     ClusterQuicPeerTransport,
@@ -54,6 +59,46 @@ const DEFAULT_PEER_PORT = 5336;
 const DEFAULT_SYNC_INTERVAL_MS = 30000;
 const DEFAULT_TUN_NAME = 'ff0';
 const DEFAULT_OVERLAY_NETMASK = '255.255.0.0';
+const JOIN_TOKEN_VALIDATE_TIMEOUT_MS = 5000;
+
+/**
+ * Validate (and consume) a joining peer's bootstrap token against this node's own
+ * pkiserver (Cluster/Mesh epic 9.5.12.2, model (b) accept side, cross-Hub join).
+ * Returns false on any missing config, transport failure, or an invalid/expired/used
+ * token — so an unauthenticated peer is never admitted into this node's trust set.
+ * @param pkiUrl - this node's pkiserver base URL
+ * @param secret - the shared admin token secret
+ * @param token - the peer's presented join token
+ */
+async function validateJoinToken(pkiUrl: string | undefined, secret: string | undefined, token: string): Promise<boolean> {
+    if (pkiUrl === undefined || secret === undefined || secret === '') {
+        return false;
+    }
+
+    try {
+        const response = await fetch(`${pkiUrl.replace(/\/+$/u, '')}/pki/token/validate`, {
+            method: 'POST',
+            headers: {
+                'content-type': 'application/json',
+                'x-ff-pki-token-secret': secret
+            },
+            body: JSON.stringify({token: token}),
+            signal: AbortSignal.timeout(JOIN_TOKEN_VALIDATE_TIMEOUT_MS)
+        });
+
+        if (!response.ok) {
+            return false;
+        }
+
+        const body = await response.json() as {valid?: unknown;};
+
+        return body.valid === true;
+    } catch (error) {
+        Logger.getLogger().warn(`Cluster datapath join: token validation failed: ${error}`);
+
+        return false;
+    }
+}
 
 /**
  * Main — the cluster data-plane node: its own PKI cluster identity, mesh peer
@@ -204,10 +249,34 @@ const DEFAULT_OVERLAY_NETMASK = '255.255.0.0';
     // and the announce/sync loop that keeps the roster + routes current.
     if (enrolledIdentity && tConfig.registry) {
         try {
+            // Cross-Hub trust (Cluster/Mesh epic 9.5.12.2, model (b)): the gossip store
+            // holds the converged member-CA set; the transport verifies each peer against
+            // the live union of all members' CAs, re-evaluated per handshake, so a
+            // newly-joined (foreign-CA) peer authenticates without a restart.
+            const gossipStore = new ClusterGossipStore(enrolledIdentity.nodeUid);
+            const ownChain = enrolledIdentity.chain;
+
+            // CAs of peers admitted via the one-port bootstrap join, before their own
+            // `ca:<uid>` descriptor has gossiped back — unioned into the live trust set.
+            const bootstrapTrust: string[] = [];
+            const pkiUrl = tConfig.pki?.url;
+            const pkiTokenSecret = tConfig.pki?.tokenSecret;
+
             const transportOptions = {
                 certificate: enrolledIdentity.certificate,
                 privateKey: enrolledIdentity.privateKey,
-                caChain: enrolledIdentity.chain
+                caChain: ownChain,
+                trustProvider: (): string[] => clusterTrustChain(aggregateClusterCaSet(gossipStore.liveEntries()), [...ownChain, ...bootstrapTrust]),
+                // Accept side of the one-port join: admit a not-yet-trusted inbound peer
+                // just far enough to validate its join token; on success its CA joins the
+                // bootstrap trust set so its next (normal) connection authenticates.
+                bootstrap: {
+                    ownCaChain: ownChain,
+                    validateToken: async(token: string): Promise<boolean> => validateJoinToken(pkiUrl, pkiTokenSecret, token),
+                    onAcceptedCa: (chain: string[]): void => {
+                        bootstrapTrust.push(...chain);
+                    }
+                }
             };
 
             let transportName = tConfig.cluster?.transport ?? 'tls';
@@ -235,6 +304,11 @@ const DEFAULT_OVERLAY_NETMASK = '255.255.0.0';
 
             const membership = new ClusterMembership(transport, enrolledIdentity.nodeUid);
             const routeTable = new ClusterRouteTable();
+
+            // Cluster gossip (9.5.12.2): anti-entropy over each peer's Gossip mux
+            // sub-channel converges the member-CA set with no central Hub, so two
+            // independent Hubs that join cross-trust each other's CA.
+            const gossip = new ClusterGossip(gossipStore);
 
             status.peers = (): string[] => membership.peers();
 
@@ -287,6 +361,10 @@ const DEFAULT_OVERLAY_NETMASK = '255.255.0.0';
                 const mux = new ClusterPeerMux(channel);
                 const packetChannel = mux.channel(ClusterMuxKind.Packet);
 
+                // The nodeUid is read from the peer's verified cert, so this is proof the
+                // peer authenticated against the cross-trusted CA set (model (b) join).
+                Logger.getLogger().info(`Cluster datapath mesh peer connected (authenticated nodeUid ${nodeUid})`);
+
                 packetByNode.set(nodeUid, packetChannel);
 
                 if (datapath !== undefined) {
@@ -294,10 +372,12 @@ const DEFAULT_OVERLAY_NETMASK = '255.255.0.0';
                 }
 
                 l4Tunnel.addPeer(nodeUid, mux.channel(ClusterMuxKind.L4));
+                gossip.addPeer(nodeUid, mux.channel(ClusterMuxKind.Gossip));
 
                 mux.onClose((): void => {
                     packetByNode.delete(nodeUid);
                     l4Tunnel.removePeer(nodeUid);
+                    gossip.removePeer(nodeUid);
                 });
             });
 
@@ -362,6 +442,41 @@ const DEFAULT_OVERLAY_NETMASK = '255.255.0.0';
 
             const peerPort = await membership.start(tConfig.cluster?.peerPort ?? DEFAULT_PEER_PORT);
 
+            // Seed peers (9.5.5, DS-Lite outbound): dial these UNCONDITIONALLY each
+            // sync, bypassing the lower-nodeUid-dials rule. A node that can only reach
+            // out (behind DS-Lite / CGNAT) seeds its reachable peer (e.g. the public
+            // Keyweb node) so the mesh link always forms home→public; the public node
+            // then relays inbound L4 traffic back over that established channel.
+            // When the seed carries a join token + CA pin (cross-Hub join, 9.5.12.2),
+            // the dial runs the one-port bootstrap first: pin the peer's CA root, stage
+            // its chain into the bootstrap trust set, then re-dial normally to authenticate.
+            for (const seed of tConfig.cluster?.seedPeers ?? []) {
+                const seedBootstrap = (seed.token !== undefined && seed.pinFingerprint !== undefined)
+                    ? {
+                        token: seed.token,
+                        pinFingerprint: seed.pinFingerprint,
+                        ownCaChain: ownChain,
+                        onAcceptedCa: (chain: string[]): void => {
+                            bootstrapTrust.push(...chain);
+                        }
+                    }
+                    : undefined;
+
+                membership.addSeedPeer(seed.host, seed.port, seedBootstrap);
+                Logger.getLogger().info(`Cluster datapath seed peer registered (always dial${seedBootstrap !== undefined ? ', cross-Hub bootstrap' : ''}): ${seed.host}:${seed.port}`);
+            }
+
+            // Publish this node's own CA chain into the gossip so the cluster converges
+            // on the full member-CA set (model (b) cross-trust): every node then trusts
+            // every member's CA. Seeded once; the CA is stable within a run.
+            if (ownChain.length > 0) {
+                gossipStore.set(`ca:${enrolledIdentity.nodeUid}`, {
+                    nodeUid: enrolledIdentity.nodeUid,
+                    chain: ownChain,
+                    rootFingerprint: new X509Certificate(ownChain[ownChain.length - 1]).fingerprint256
+                });
+            }
+
             const roster = new HubClusterPeerRoster({
                 hubUrl: tConfig.registry.url,
                 selfNodeUid: enrolledIdentity.nodeUid,
@@ -376,16 +491,35 @@ const DEFAULT_OVERLAY_NETMASK = '255.255.0.0';
             // and reconcile ingress listeners against the cluster-wide set. Best-effort
             // each interval.
             const syncOnce = async(): Promise<void> => {
-                await roster.announce(advertiseHost, peerPort, overlayIp.length > 0 ? overlayIp : undefined);
+                // The Hub-facing steps (roster announce/list) are best-effort: a Hub
+                // outage — or a cross-Hub node whose own Hub is elsewhere — must NOT stop
+                // the peer mesh from forming. Seed peers (the cross-Hub bootstrap join)
+                // are dialed by membership.sync regardless, and gossip converges CAs over
+                // the mesh, so a node can join a cluster whose roster it is not in.
+                let peers: ClusterPeerInfo[] = [];
 
-                const peers: ClusterPeerInfo[] = await roster.list();
+                try {
+                    await roster.announce(advertiseHost, peerPort, overlayIp.length > 0 ? overlayIp : undefined);
+                    peers = await roster.list();
+                } catch (error) {
+                    Logger.getLogger().warn('Cluster datapath roster announce/list failed (continuing; mesh forms via seeds + gossip)', error);
+                }
+
                 routeTable.applyRoster(peers);
 
                 await membership.sync({list: (): Promise<ClusterPeerInfo[]> => Promise.resolve(peers)});
 
-                await routeProvider.publish(localRoutes);
-                await routeReconciler.reconcile(await routeProvider.list());
-                status.l4Tunnels = routeReconciler.activeCount();
+                // Anti-entropy round: converge the member-CA (and node) descriptors with
+                // every connected peer, so a cross-Hub-joined peer's CA stays trusted.
+                gossip.sync();
+
+                try {
+                    await routeProvider.publish(localRoutes);
+                    await routeReconciler.reconcile(await routeProvider.list());
+                    status.l4Tunnels = routeReconciler.activeCount();
+                } catch (error) {
+                    Logger.getLogger().warn('Cluster datapath route publish/reconcile failed (continuing; will retry next interval)', error);
+                }
             };
 
             await syncOnce();

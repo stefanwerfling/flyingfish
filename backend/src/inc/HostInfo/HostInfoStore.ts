@@ -1,21 +1,21 @@
-import {HimHIPData} from 'flyingfish_schemas';
+import {HostInfo} from 'flyingfish_schemas';
 
-export type onEventDataUpdate = (data: HimHIPData|null) => void;
+export type onEventDataUpdate = (data: HostInfo|null) => void;
 
 /**
- * HimHIP — how is my host ip. An in-process store for this node's host/gateway facts
- * (hostip, gateway, interface, gatewaymac). The data is reported by the `netdevice` part
+ * HostInfoStore — how is my host ip. An in-process store for this node's host/gateway facts
+ * (hostip, gateway, interface, gatewaymac). The data is reported by the `hostagent` part
  * over HTTP (`POST /json/router/host-info`); the former Redis pub/sub transport was
  * removed. Consumers (UpnpNat, DynDns, the dashboard, the HTTP→HTTPS redirect host) read
- * {@link HimHIP.getData} / subscribe via {@link HimHIP.registerEvent}.
+ * {@link HostInfoStore.getData} / subscribe via {@link HostInfoStore.registerEvent}.
  */
-export class HimHIP {
+export class HostInfoStore {
 
     /**
      * data
      * @private
      */
-    private static _data: HimHIPData|null = null;
+    private static _data: HostInfo|null = null;
 
     /**
      * events
@@ -26,19 +26,19 @@ export class HimHIP {
     /**
      * getData
      */
-    public static getData(): HimHIPData|null {
-        return HimHIP._data;
+    public static getData(): HostInfo|null {
+        return HostInfoStore._data;
     }
 
     /**
      * setData
      * @param data
      */
-    public static setData(data: HimHIPData|null): void {
-        HimHIP._data = data;
+    public static setData(data: HostInfo|null): void {
+        HostInfoStore._data = data;
 
-        for (const event of HimHIP._events) {
-            event(HimHIP._data);
+        for (const event of HostInfoStore._events) {
+            event(HostInfoStore._data);
         }
     }
 
@@ -47,7 +47,7 @@ export class HimHIP {
      * @param {onEventDataUpdate} event
      */
     public static registerEvent(event: onEventDataUpdate): void {
-        HimHIP._events.push(event);
+        HostInfoStore._events.push(event);
     }
 
 }

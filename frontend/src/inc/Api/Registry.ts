@@ -10,6 +10,7 @@ import {
     ClusterNodeGroupShareRequest,
     ClusterNodeGroupsResponse,
     ClusterNodesResponse,
+    ClusterRoutesResponse,
     DefaultReturn,
     DomainResponse,
     ListenResponse,
@@ -20,6 +21,7 @@ import {
     SchemaClusterNodeGroupSaveResponse,
     SchemaClusterNodeGroupsResponse,
     SchemaClusterNodesResponse,
+    SchemaClusterRoutesResponse,
     SchemaDefaultReturn,
     SchemaDomainResponse,
     SchemaListenResponse,
@@ -54,6 +56,16 @@ export class Registry {
      */
     public static async getClusterNodes(): Promise<ClusterNodesResponse> {
         return NetFetch.getData('/json/registry/cluster/nodes', SchemaClusterNodesResponse);
+    }
+
+    /**
+     * Return the cluster-wide L4 tunnel route set (Cluster/Mesh epic 9.5.4): every
+     * datapath node's published routes, aggregated by the Hub. Read-only — routes are
+     * published by the nodes that own them.
+     * @returns {Promise<ClusterRoutesResponse>}
+     */
+    public static async getClusterRoutes(): Promise<ClusterRoutesResponse> {
+        return NetFetch.getData('/json/registry/cluster/routes', SchemaClusterRoutesResponse);
     }
 
     /**

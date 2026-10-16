@@ -70,6 +70,11 @@ export class PortForwardPanel {
             jQuery(`<span>WAN ${PortForwardPanel._esc(wan)}</span>`).appendTo(map);
             jQuery('<span class="ffr-fw-arrow">→</span>').appendTo(map);
             jQuery('<span class="ffr-fw-router">Router</span>').appendTo(map);
+        } else if ((rule.target_listen_id ?? 0) > 0) {
+            // A reverse-proxy stream listen target (resolved to the nginx container server-side).
+            jQuery(`<span>WAN ${PortForwardPanel._esc(wan)}</span>`).appendTo(map);
+            jQuery('<span class="ffr-fw-arrow">→</span>').appendTo(map);
+            jQuery('<span class="ffr-fw-router">RP stream</span>').appendTo(map);
         } else {
             const port = (rule.target_port ?? 0) > 0 ? rule.target_port : rule.wan_port;
             const host = rule.target_host ?? '';
@@ -82,10 +87,21 @@ export class PortForwardPanel {
         const tags = jQuery('<div class="ffr-fw-tags"></div>').appendTo(map);
         jQuery(`<span class="ffr-badge proto">${PortForwardPanel._esc(rule.proto)}</span>`).appendTo(tags);
 
-        // A router pinhole is dual-stack, so the family is meaningless — only host DNATs
-        // carry a family badge.
-        if (rule.target_type === 'host') {
+        // A router pinhole is dual-stack and a stream-listen target resolves server-side, so
+        // the family is meaningless there — only manual host DNATs carry a family badge.
+        if (rule.target_type === 'host' && (rule.target_listen_id ?? 0) === 0) {
             jQuery(PortForwardPanel._familyBadge(rule.family)).appendTo(tags);
+        }
+
+        // The ingress interface scope: one badge per chosen NIC, or "all NICs" when unscoped.
+        const ifaces = (rule.wan_interface ?? '').split(',').map((name) => name.trim()).filter((name) => name !== '');
+
+        if (ifaces.length === 0) {
+            jQuery('<span class="ffr-badge if">all NICs</span>').appendTo(tags);
+        } else {
+            for (const iface of ifaces) {
+                jQuery(`<span class="ffr-badge if">${PortForwardPanel._esc(iface)}</span>`).appendTo(tags);
+            }
         }
 
         if (rule.description) {

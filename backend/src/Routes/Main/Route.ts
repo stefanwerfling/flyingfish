@@ -2,15 +2,19 @@ import {Router} from 'express';
 import {DefaultRoute} from '@stefanwerfling/figtree';
 import {
     DefaultReturn,
+    RouteTrafficResponse,
     RoutesResponse,
     SchemaDefaultReturn,
     SchemaRouteHttpDelete,
     SchemaRouteHttpSave,
     SchemaRouteStreamDelete,
     SchemaRouteStreamSave,
-    SchemaRoutesResponse
+    SchemaRouteTrafficResponse,
+    SchemaRoutesResponse,
+    StatusCodes
 } from 'flyingfish_schemas';
 import {FlyingFishRouteCheckUserLogin} from '../../Application/Server/FlyingFishRouteCheckUserLogin.js';
+import {NginxTrafficMeter} from '../../inc/Nginx/NginxTrafficMeter.js';
 import {Delete as DeleteHttp} from './Route/Http/Delete.js';
 import {Delete as DeleteStream} from './Route/Stream/Delete.js';
 import {List} from './Route/List.js';
@@ -35,6 +39,21 @@ export class Route extends DefaultRoute {
             {
                 description: 'Read the route list',
                 responseBodySchema: SchemaRoutesResponse
+            }
+        );
+
+        this._get(
+            '/json/route/traffic',
+            FlyingFishRouteCheckUserLogin,
+            async(): Promise<RouteTrafficResponse> => {
+                return {
+                    statusCode: StatusCodes.OK,
+                    list: NginxTrafficMeter.getInstance().snapshot()
+                };
+            },
+            {
+                description: 'Per-domain request rate derived from the nginx access-log stream (live, not persisted)',
+                responseBodySchema: SchemaRouteTrafficResponse
             }
         );
 

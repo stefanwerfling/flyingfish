@@ -3,7 +3,7 @@ import {GatewayIdentifierServiceDB, NatPortServiceDB, NginxListenServiceDB} from
 import {NatStatus} from 'flyingfish_schemas';
 import Ping from 'ping';
 import {UpnpNatCache} from '../../inc/Cache/UpnpNatCache.js';
-import {HimHIP} from '../../inc/HimHIP/HimHIP.js';
+import {HostInfoStore} from '../../inc/HostInfo/HostInfoStore.js';
 import {NewPortMappingOpts} from '../../inc/Net/UpnpNat/Mapping/NewPortMappingOpts.js';
 import {UpnpNatClient} from '../../inc/Net/UpnpNat/UpnpNatClient.js';
 
@@ -17,7 +17,7 @@ import {UpnpNatClient} from '../../inc/Net/UpnpNat/UpnpNatClient.js';
  *
  * Conditionally registered by `FlyingFishBackend` only when
  * `config.upnpnat.enable` is set (the former `main.ts` gated the start the same
- * way). Depends on the `mariadb` service; the mappings also require HimHIP
+ * way). Depends on the `mariadb` service; the mappings also require HostInfoStore
  * gateway data, which `update()` skips gracefully when not yet available.
  */
 export class UpnpNatService extends ServiceJobAbstract {
@@ -52,7 +52,7 @@ export class UpnpNatService extends ServiceJobAbstract {
         try {
             UpnpNatCache.getInstance().reset();
 
-            const himhip = HimHIP.getData();
+            const hostInfo = HostInfoStore.getData();
 
             // reset all status ----------------------------------------------------------------------------------------
 
@@ -60,8 +60,8 @@ export class UpnpNatService extends ServiceJobAbstract {
 
             // map -----------------------------------------------------------------------------------------------------
 
-            if (himhip) {
-                const gatewayId = await GatewayIdentifierServiceDB.getInstance().findByMac(himhip.gatewaymac);
+            if (hostInfo) {
+                const gatewayId = await GatewayIdentifierServiceDB.getInstance().findByMac(hostInfo.gatewaymac);
 
                 if (gatewayId) {
                     const nats = await NatPortServiceDB.getInstance().findAllByGatewayIdentifier(gatewayId.id);
@@ -97,7 +97,7 @@ export class UpnpNatService extends ServiceJobAbstract {
 
                                 try {
                                     if (anat.use_himhip_host_address) {
-                                        options.clientAddress = himhip.hostip;
+                                        options.clientAddress = hostInfo.hostip;
                                     }
 
                                     if (anat.listen_id > 0) {
@@ -165,10 +165,10 @@ export class UpnpNatService extends ServiceJobAbstract {
                         Logger.getLogger().info('UpnpNatService::update: Upnp-Nat list is empty by Gateway Identifier: %d', gatewayId.id);
                     }
                 } else {
-                    Logger.getLogger().info('UpnpNatService::update: Gateway identifier not found by mac: %s', himhip.gatewaymac);
+                    Logger.getLogger().info('UpnpNatService::update: Gateway identifier not found by mac: %s', hostInfo.gatewaymac);
                 }
             } else {
-                Logger.getLogger().info('UpnpNatService::update: HimHip service is not ready, skip upnpnat service ...');
+                Logger.getLogger().info('UpnpNatService::update: Host info is not ready, skip upnpnat service ...');
             }
         } catch (e) {
             Logger.getLogger().error(e);

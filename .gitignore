@@ -52,3 +52,4 @@ docker-compose.override.yml
 # local dev tooling (machine-specific, not part of the app)
 .mcp.json
 /backend/_livecheck.mjs
+/FlyingFish-Generalueberholung-Vision-v2.pdf

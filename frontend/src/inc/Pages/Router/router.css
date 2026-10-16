@@ -134,5 +134,6 @@
 .ffr .ffr-fw-menu { flex: none; position: relative; }
 .ffr .ffr-fw-empty { padding: 20px 16px; text-align: center; color: var(--ffr-faint); font-size: 13px; font-style: italic; border-radius: 0 0 12px 12px; }
 .ffr .ffr-badge.proto { color: var(--ffr-soft); background: color-mix(in srgb, var(--ffr-idle) 18%, transparent); text-transform: uppercase; }
+.ffr .ffr-badge.if { color: var(--ffr-accent); background: color-mix(in srgb, var(--ffr-accent) 14%, transparent); font-family: var(--ffr-mono, monospace); font-weight: 600; }
 
 @media (prefers-reduced-motion: reduce) { .ffr * { transition: none !important; } }

@@ -407,3 +407,211 @@ export class FfrInput {
     }
 
 }
+
+/**
+ * A comprehensive IPv6 matcher (all collapsed `::` forms; no zone-id / IPv4-mapped forms).
+ */
+const IPV6_RE = /^(([0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}|([0-9a-fA-F]{1,4}:){1,7}:|([0-9a-fA-F]{1,4}:){1,6}:[0-9a-fA-F]{1,4}|([0-9a-fA-F]{1,4}:){1,5}(:[0-9a-fA-F]{1,4}){1,2}|([0-9a-fA-F]{1,4}:){1,4}(:[0-9a-fA-F]{1,4}){1,3}|([0-9a-fA-F]{1,4}:){1,3}(:[0-9a-fA-F]{1,4}){1,4}|([0-9a-fA-F]{1,4}:){1,2}(:[0-9a-fA-F]{1,4}){1,5}|[0-9a-fA-F]{1,4}:((:[0-9a-fA-F]{1,4}){1,6})|:((:[0-9a-fA-F]{1,4}){1,7}|:))$/u;
+
+/**
+ * The address family of an IP string: `ipv4`, `ipv6`, or `''` when it is neither.
+ * @param value - the candidate address (already trimmed)
+ */
+export function ipFamily(value: string): 'ipv4' | 'ipv6' | '' {
+    const v4 = (/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/u).exec(value);
+
+    if (v4 !== null && v4.slice(1).every((part) => Number(part) <= 255)) {
+        return 'ipv4';
+    }
+
+    return IPV6_RE.test(value) ? 'ipv6' : '';
+}
+
+/**
+ * FfrIpInput — a styled address input that validates IPv4/IPv6 live, shows a v4/v6 family
+ * badge, and flags an invalid non-empty value. Reusable wherever an IP is entered.
+ */
+export class FfrIpInput {
+
+    public readonly element: JQuery;
+
+    protected readonly _input: JQuery;
+
+    protected readonly _badge: JQuery;
+
+    protected _onChange: ((value: string) => void) | null = null;
+
+    /**
+     * @param placeholder - optional placeholder
+     */
+    public constructor(placeholder: string = '') {
+        this.element = jQuery('<div class="ffr-ipwrap"></div>');
+        this._input = jQuery('<input type="text" class="ffr-inp ffr-mono"></input>');
+
+        if (placeholder !== '') {
+            this._input.attr('placeholder', placeholder);
+        }
+
+        this._badge = jQuery('<span class="ffr-ipfam"></span>');
+        this._input.appendTo(this.element);
+        this._badge.appendTo(this.element);
+
+        this._input.on('input', () => {
+            this._reflect();
+
+            if (this._onChange !== null) {
+                this._onChange(this.getValue());
+            }
+        });
+
+        this._reflect();
+    }
+
+    /**
+     * Update the family badge + the invalid state from the current value.
+     * @protected
+     */
+    protected _reflect(): void {
+        const value = this.getValue();
+        const family = ipFamily(value);
+
+        this.element.toggleClass('ffr-invalid', value !== '' && family === '');
+        this._badge.text(family === 'ipv4' ? 'v4' : family === 'ipv6' ? 'v6' : '');
+        this._badge.attr('class', `ffr-ipfam${family === 'ipv6' ? ' v6' : family === 'ipv4' ? ' v4' : ''}`);
+    }
+
+    /**
+     * getValue (trimmed)
+     */
+    public getValue(): string {
+        return `${this._input.val() ?? ''}`.trim();
+    }
+
+    /**
+     * setValue
+     * @param value - the address
+     */
+    public setValue(value: string): void {
+        this._input.val(value);
+        this._reflect();
+    }
+
+    /**
+     * getFamily — `ipv4` | `ipv6` | `''` (neither / empty).
+     */
+    public getFamily(): 'ipv4' | 'ipv6' | '' {
+        return ipFamily(this.getValue());
+    }
+
+    /**
+     * isValid — whether the current value is a well-formed IPv4 or IPv6 address. An empty
+     * value is NOT valid (callers decide whether empty is allowed).
+     */
+    public isValid(): boolean {
+        return this.getFamily() !== '';
+    }
+
+    /**
+     * setPlaceholder
+     * @param placeholder - the placeholder text
+     */
+    public setPlaceholder(placeholder: string): void {
+        this._input.attr('placeholder', placeholder);
+    }
+
+    /**
+     * onChange
+     * @param fn - callback fired on every edit
+     */
+    public onChange(fn: (value: string) => void): void {
+        this._onChange = fn;
+    }
+
+}
+
+/**
+ * FfrEitherOr — a reusable "one of these alternatives" control: a segmented header picks
+ * one option and its panel is shown while the others are hidden. Mount each option's own
+ * content into `panel(key)`. Generic for any future either/or choice in a form.
+ */
+export class FfrEitherOr {
+
+    public readonly element: JQuery;
+
+    protected readonly _seg: FfrSegmented;
+
+    protected readonly _panels: Map<string, JQuery> = new Map();
+
+    protected _onChange: ((key: string) => void) | null = null;
+
+    /**
+     * @param options - the mutually-exclusive choices ({key, label})
+     * @param initial - the initially active key
+     */
+    public constructor(options: {key: string; label: string;}[], initial: string) {
+        this.element = jQuery('<div class="ffr-eo"></div>');
+        this._seg = new FfrSegmented(options, initial);
+        jQuery('<div class="ffr-eo-head"></div>').append(this._seg.element).appendTo(this.element);
+
+        const body = jQuery('<div class="ffr-eo-body"></div>').appendTo(this.element);
+
+        for (const opt of options) {
+            this._panels.set(opt.key, jQuery('<div class="ffr-eo-panel"></div>').appendTo(body));
+        }
+
+        this._seg.onChange((key) => {
+            this._sync();
+
+            if (this._onChange !== null) {
+                this._onChange(key);
+            }
+        });
+
+        this._sync();
+    }
+
+    /**
+     * panel — the mount element for an option's content.
+     * @param key - the option key
+     */
+    public panel(key: string): JQuery {
+        return this._panels.get(key) ?? jQuery();
+    }
+
+    /**
+     * getActiveKey
+     */
+    public getActiveKey(): string {
+        return this._seg.getValue();
+    }
+
+    /**
+     * setActiveKey
+     * @param key - the option to activate
+     */
+    public setActiveKey(key: string): void {
+        this._seg.setValue(key);
+        this._sync();
+    }
+
+    /**
+     * onChange
+     * @param fn - callback fired when the active option changes
+     */
+    public onChange(fn: (key: string) => void): void {
+        this._onChange = fn;
+    }
+
+    /**
+     * Show the active panel, hide the rest.
+     * @protected
+     */
+    protected _sync(): void {
+        const active = this._seg.getValue();
+
+        for (const [key, panel] of this._panels) {
+            panel.css('display', key === active ? '' : 'none');
+        }
+    }
+
+}

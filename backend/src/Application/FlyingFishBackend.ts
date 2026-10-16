@@ -5,7 +5,7 @@ import os from 'os';
 import path from 'path';
 import {Schema} from 'vts';
 import {CoreConfigBridge} from './Config/CoreConfigBridge.js';
-import {HimHIP} from '../inc/HimHIP/HimHIP.js';
+import {HostInfoStore} from '../inc/HostInfo/HostInfoStore.js';
 import {FlyingFishConfig} from './Config/FlyingFishConfig.js';
 import {CoreDBConnectHook} from './Db/MariaDb/CoreDBConnectHook.js';
 import {DBLoader} from './Db/MariaDb/DBLoader.js';
@@ -38,7 +38,7 @@ import {NodeTargetResolver} from '../inc/System/NodeTargetResolver.js';
  *
  * Strangler status: this first slice registers the database and HTTP server.
  * The remaining services (Nginx, DNS, DynDns, UPnP, SSL, IP location,
- * blacklist, HimHIP/Redis) are migrated onto `_serviceManager` incrementally.
+ * blacklist, HostInfoStore/Redis) are migrated onto `_serviceManager` incrementally.
  */
 export class FlyingFishBackend extends BackendApp<DefaultArgs, ConfigOptions> {
 
@@ -172,7 +172,7 @@ export class FlyingFishBackend extends BackendApp<DefaultArgs, ConfigOptions> {
 
         // Self-register the co-located parts (the DNS server runs in this
         // process) directly with the Hub registry. Standalone part containers
-        // (ddns/ssh/netdevice) POST their manifests over HTTP with the shared
+        // (ddns/ssh/hostagent) POST their manifests over HTTP with the shared
         // registry secret instead.
         registerColocatedParts(HubRegistryService.getInstance().getRegistry(), os.hostname());
 
@@ -198,11 +198,11 @@ export class FlyingFishBackend extends BackendApp<DefaultArgs, ConfigOptions> {
             this._serviceManager.add(DynDnsService.getInstance());
         }
 
-        // HimHIP host/gateway facts are reported by the netdevice part over HTTP
-        // (POST /json/router/host-info → HimHIP.setData). Re-point the HTTP->HTTPS
+        // HostInfoStore host/gateway facts are reported by the hostagent part over HTTP
+        // (POST /json/router/host-info → HostInfoStore.setData). Re-point the HTTP->HTTPS
         // redirect at the node's resolved target IP whenever the host facts change
         // (the resolver honours the SystemConfig mode/override, Attach/Router epic).
-        HimHIP.registerEvent((data): void => {
+        HostInfoStore.registerEvent((data): void => {
             if (data !== null) {
                 void NodeTargetResolver.applyToRedirectHost();
             }

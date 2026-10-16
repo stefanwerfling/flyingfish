@@ -15,6 +15,7 @@ export enum ENV_OPTIONAL {
     PKI_BOOTSTRAP_TOKEN = 'FLYINGFISH_PKI_BOOTSTRAP_TOKEN',
     PKI_BOOTSTRAP_SOCKET = 'FLYINGFISH_PKI_BOOTSTRAP_SOCKET',
     PKI_STORE_DIR = 'FLYINGFISH_PKI_STORE_DIR',
+    PKI_TOKEN_SECRET = 'FLYINGFISH_PKI_TOKEN_SECRET',
     CLUSTER_TRANSPORT = 'FLYINGFISH_CLUSTER_TRANSPORT',
     CLUSTER_PEER_PORT = 'FLYINGFISH_CLUSTER_PEER_PORT',
     CLUSTER_ADVERTISE_HOST = 'FLYINGFISH_CLUSTER_ADVERTISE_HOST',
@@ -22,7 +23,8 @@ export enum ENV_OPTIONAL {
     CLUSTER_OVERLAY_IP = 'FLYINGFISH_CLUSTER_OVERLAY_IP',
     CLUSTER_OVERLAY_NETMASK = 'FLYINGFISH_CLUSTER_OVERLAY_NETMASK',
     CLUSTER_TUN_NAME = 'FLYINGFISH_CLUSTER_TUN_NAME',
-    CLUSTER_TUNNELS = 'FLYINGFISH_CLUSTER_TUNNELS'
+    CLUSTER_TUNNELS = 'FLYINGFISH_CLUSTER_TUNNELS',
+    CLUSTER_SEED_PEERS = 'FLYINGFISH_CLUSTER_SEED_PEERS'
 }
 
 /**
@@ -105,7 +107,8 @@ export class Config extends ConfigCore<ConfigOptionsClusterDatapath> {
                 url: pkiUrl,
                 bootstrapToken: pkiToken,
                 bootstrapSocket: pkiSocket,
-                storeDir: process.env[ENV_OPTIONAL.PKI_STORE_DIR]
+                storeDir: process.env[ENV_OPTIONAL.PKI_STORE_DIR],
+                tokenSecret: process.env[ENV_OPTIONAL.PKI_TOKEN_SECRET]
             };
         }
 
@@ -118,7 +121,24 @@ export class Config extends ConfigCore<ConfigOptionsClusterDatapath> {
         const overlayNetmask = process.env[ENV_OPTIONAL.CLUSTER_OVERLAY_NETMASK];
         const tunName = process.env[ENV_OPTIONAL.CLUSTER_TUN_NAME];
 
-        if (transport || peerPort || advertiseHost || syncIntervalMs || overlayIp || overlayNetmask || tunName) {
+        // Seed peers (9.5.5, DS-Lite outbound): a JSON array of {host,port} this node
+        // always dials. Malformed JSON is ignored so it can never block the node.
+        let seedPeers: {host: string; port: number; token?: string; pinFingerprint?: string;}[] | undefined;
+        const seedPeersRaw = process.env[ENV_OPTIONAL.CLUSTER_SEED_PEERS];
+
+        if (seedPeersRaw) {
+            try {
+                const parsedSeeds: unknown = JSON.parse(seedPeersRaw);
+
+                if (Array.isArray(parsedSeeds)) {
+                    seedPeers = parsedSeeds;
+                }
+            } catch {
+                // ignore malformed seed-peer JSON; the node still runs without seeds
+            }
+        }
+
+        if (transport || peerPort || advertiseHost || syncIntervalMs || overlayIp || overlayNetmask || tunName || seedPeers) {
             config.cluster = {
                 transport: transport,
                 peerPort: peerPort ? parseInt(peerPort, 10) : undefined,
@@ -126,7 +146,8 @@ export class Config extends ConfigCore<ConfigOptionsClusterDatapath> {
                 syncIntervalMs: syncIntervalMs ? parseInt(syncIntervalMs, 10) : undefined,
                 overlayIp: overlayIp,
                 overlayNetmask: overlayNetmask,
-                tunName: tunName
+                tunName: tunName,
+                seedPeers: seedPeers
             };
         }
 

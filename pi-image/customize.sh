@@ -191,7 +191,7 @@ SYSCTL
 # Drop in a NetworkManager config so every wired NIC comes up as an independent
 # DHCP client on first boot — the Pi is then reachable via SSH + web UI on
 # whichever port is on a network, and you configure roles + re-plug WAN/LAN
-# from there (netdevice stays hands-off until a role is assigned).
+# from there (hostagent stays hands-off until a role is assigned).
 log "Installing NetworkManager init-phase dual-DHCP drop-in ..."
 install -d -m 0755 "$MNT_ROOT/etc/NetworkManager/conf.d"
 cp "$FILES_DIR/nm-init-dhcp.conf" "$MNT_ROOT/etc/NetworkManager/conf.d/10-flyingfish-init.conf"
