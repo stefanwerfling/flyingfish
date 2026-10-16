@@ -1,8 +1,8 @@
 import {DefaultRouteCheckUserLogin} from '@stefanwerfling/figtree';
-import {FlyingFishACLSession} from '../ACL/FlyingFishACLSession.js';
+import {FlyingFishACLRouteCheckUserIsLogin} from '../../ACL/FlyingFishACLRouteCheckUserIsLogin.js';
 
-/** Figtree login/ACL guard with compatibility for FlyingFish's numeric user ids. */
-export const FlyingFishRouteCheckUserLogin: DefaultRouteCheckUserLogin = FlyingFishACLSession.checkLogin;
+/** Login-only route guard; ACL-protected routes use FlyingFishACLRouteCheckUser. */
+export const FlyingFishRouteCheckUserLogin: DefaultRouteCheckUserLogin = FlyingFishACLRouteCheckUserIsLogin.check;
 
-/** Login-only predicate for routes that branch on the session state. */
-export const isFlyingFishUserLogin = FlyingFishACLSession.isLogin;
+/** Pure login predicate for routes that branch on the session state. */
+export const isFlyingFishUserLogin = FlyingFishACLRouteCheckUserIsLogin.isLogin;

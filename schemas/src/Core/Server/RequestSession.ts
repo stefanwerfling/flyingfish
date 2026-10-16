@@ -6,7 +6,8 @@ import {ExtractSchemaResultType, Vts} from 'vts';
 export const SchemaSessionUserData = Vts.object({
     isLogin: Vts.boolean(),
     userid: Vts.number(),
-    role: Vts.optional(Vts.string())
+    role: Vts.optional(Vts.string()),
+    rights: Vts.optional(Vts.array(Vts.string()))
 });
 
 /**

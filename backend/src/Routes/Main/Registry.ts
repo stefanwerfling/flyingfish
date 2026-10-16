@@ -1,15 +1,5 @@
-import {Router} from 'express';
 import {
-    aggregateClusterDomains,
-    aggregateClusterNodeGroups,
-    aggregateClusterNodes,
-    aggregateClusterRbac,
-    canAccessRemoteResource,
-    clusterLiveNodeUids,
-    computeClusterEffectiveAccess,
-    resolveDomainActiveNode
-} from 'flyingfish_core';
-import {
+    RightCluster,
     ClusterControlReplyBody,
     ClusterDomainsResponse,
     ClusterEffectiveAccessResponse,
@@ -67,6 +57,18 @@ import {
     SchemaClusterJoinPackageResponse,
     SchemaClusterJoinRequest
 } from 'flyingfish_schemas';
+import {Router} from 'express';
+import {
+    aggregateClusterDomains,
+    aggregateClusterNodeGroups,
+    aggregateClusterNodes,
+    aggregateClusterRbac,
+    canAccessRemoteResource,
+    clusterLiveNodeUids,
+    computeClusterEffectiveAccess,
+    resolveDomainActiveNode
+} from 'flyingfish_core';
+
 import {proxyClusterControlRequest} from '../../Application/Hub/ClusterControlProxy.js';
 import {ClusterLocalStateProvider} from '../../Application/Hub/ClusterLocalStateProvider.js';
 import {ClusterNodeGroupConverger} from '../../Application/Hub/ClusterNodeGroupConverger.js';
@@ -74,8 +76,8 @@ import {ClusterNodeGroupManager} from '../../Application/Hub/ClusterNodeGroupMan
 import {ClusterRbacConverger} from '../../Application/Hub/ClusterRbacConverger.js';
 import {buildClusterJoinPackage} from '../../Application/Hub/ClusterJoinPackage.js';
 import {proxyClusterJoin} from '../../Application/Hub/ClusterJoin.js';
-import {requirePermission} from '../../Application/Server/FlyingFishRouteCheckPermission.js';
-import {FlyingFishPermissions} from '../../Application/Server/FlyingFishPermissions.js';
+import {FlyingFishACLRouteCheckUser} from '../../ACL/FlyingFishACLRouteCheckUser.js';
+import {FlyingFishPermissions} from '../../ACL/FlyingFishPermissions.js';
 import {DefaultRoute, Logger} from '@stefanwerfling/figtree';
 import {FlyingFishRouteCheckUserLogin} from '../../Application/Server/FlyingFishRouteCheckUserLogin.js';
 import {FlyingFishRouteCheckServiceOrUserLogin} from '../../Application/Server/FlyingFishRouteCheckServiceOrUserLogin.js';
@@ -386,11 +388,12 @@ export class Registry extends DefaultRoute {
         // to a token-less package (configured=false) when minting is not set up.
         this._post(
             '/json/registry/cluster/join-package',
-            requirePermission('cluster.manage'),
+            FlyingFishACLRouteCheckUser.check,
             async(): Promise<ClusterJoinPackageResponse> => {
                 return buildClusterJoinPackage();
             },
             {
+                aclRight: RightCluster.cluster_manage,
                 description: 'Mint a join package (bootstrap token + CA pin) for another node to enroll into this cluster',
                 responseBodySchema: SchemaClusterJoinPackageResponse
             }
@@ -401,7 +404,7 @@ export class Registry extends DefaultRoute {
         // gated (it changes this node's cluster membership).
         this._post(
             '/json/registry/cluster/join',
-            requirePermission('cluster.manage'),
+            FlyingFishACLRouteCheckUser.check,
             async(_req, _res, data): Promise<DefaultReturn> => {
                 return proxyClusterJoin({
                     meshHost: data.body!.meshHost,
@@ -411,6 +414,7 @@ export class Registry extends DefaultRoute {
                 });
             },
             {
+                aclRight: RightCluster.cluster_manage,
                 description: 'Apply a join package on this node to join another cluster (seed-dial + bootstrap)',
                 bodySchema: SchemaClusterJoinRequest,
                 responseBodySchema: SchemaDefaultReturn
@@ -469,7 +473,7 @@ export class Registry extends DefaultRoute {
         // change gossips cluster-wide on the next sync. cluster.manage gated.
         this._post(
             '/json/registry/cluster/node-group',
-            requirePermission('cluster.manage'),
+            FlyingFishACLRouteCheckUser.check,
             async(_req, _res, data): Promise<ClusterNodeGroupSaveResponse> => {
                 const id = await new ClusterNodeGroupManager().saveGroup({
                     id: data.body!.id,
@@ -481,6 +485,7 @@ export class Registry extends DefaultRoute {
                 return {statusCode: StatusCodes.OK, id: id};
             },
             {
+                aclRight: RightCluster.cluster_manage,
                 description: 'Create or edit a cluster node group',
                 bodySchema: SchemaClusterNodeGroupSaveRequest,
                 responseBodySchema: SchemaClusterNodeGroupSaveResponse
@@ -490,13 +495,14 @@ export class Registry extends DefaultRoute {
         // Delete a node group and its memberships (9.5.12.3). cluster.manage gated.
         this._post(
             '/json/registry/cluster/node-group/delete',
-            requirePermission('cluster.manage'),
+            FlyingFishACLRouteCheckUser.check,
             async(_req, _res, data): Promise<DefaultReturn> => {
                 await new ClusterNodeGroupManager().deleteGroup(data.body!.id);
 
                 return {statusCode: StatusCodes.OK};
             },
             {
+                aclRight: RightCluster.cluster_manage,
                 description: 'Delete a cluster node group',
                 bodySchema: SchemaClusterNodeGroupDeleteRequest,
                 responseBodySchema: SchemaDefaultReturn
@@ -506,13 +512,14 @@ export class Registry extends DefaultRoute {
         // Add or remove a node's membership in a group (9.5.12.3). cluster.manage gated.
         this._post(
             '/json/registry/cluster/node-group/membership',
-            requirePermission('cluster.manage'),
+            FlyingFishACLRouteCheckUser.check,
             async(_req, _res, data): Promise<DefaultReturn> => {
                 await new ClusterNodeGroupManager().setMembership(data.body!.nodeUid, data.body!.groupUuid, data.body!.member);
 
                 return {statusCode: StatusCodes.OK};
             },
             {
+                aclRight: RightCluster.cluster_manage,
                 description: 'Add or remove a node from a cluster node group',
                 bodySchema: SchemaClusterNodeGroupMembershipRequest,
                 responseBodySchema: SchemaDefaultReturn
@@ -524,7 +531,7 @@ export class Registry extends DefaultRoute {
         // gated — this is the exposure boundary, not a per-user RBAC grant.
         this._post(
             '/json/registry/cluster/node-group/share',
-            requirePermission('cluster.manage'),
+            FlyingFishACLRouteCheckUser.check,
             async(_req, _res, data): Promise<DefaultReturn> => {
                 await new ClusterNodeGroupManager().setShare(
                     data.body!.nodeUid,
@@ -536,6 +543,7 @@ export class Registry extends DefaultRoute {
                 return {statusCode: StatusCodes.OK};
             },
             {
+                aclRight: RightCluster.cluster_manage,
                 description: 'Grant or change a cluster node group sharing rule',
                 bodySchema: SchemaClusterNodeGroupShareRequest,
                 responseBodySchema: SchemaDefaultReturn
@@ -546,7 +554,7 @@ export class Registry extends DefaultRoute {
         // gated.
         this._post(
             '/json/registry/cluster/node-group/share/delete',
-            requirePermission('cluster.manage'),
+            FlyingFishACLRouteCheckUser.check,
             async(_req, _res, data): Promise<DefaultReturn> => {
                 await new ClusterNodeGroupManager().removeShare(
                     data.body!.nodeUid,
@@ -557,6 +565,7 @@ export class Registry extends DefaultRoute {
                 return {statusCode: StatusCodes.OK};
             },
             {
+                aclRight: RightCluster.cluster_manage,
                 description: 'Revoke a cluster node group sharing rule',
                 bodySchema: SchemaClusterNodeGroupShareDeleteRequest,
                 responseBodySchema: SchemaDefaultReturn
@@ -776,7 +785,7 @@ export class Registry extends DefaultRoute {
                     return {statusCode: StatusCodes.UNAUTHORIZED};
                 }
 
-                const reply: ClusterControlReplyBody = await proxyClusterControlRequest(nodeUid, 'domain.delete', {id});
+                const reply: ClusterControlReplyBody = await proxyClusterControlRequest(nodeUid, 'domain.delete', {id: id});
 
                 if (!reply.ok) {
                     Logger.getLogger().warn(`Cluster remote-domain-delete: ${nodeUid} answered "${reply.error}"`);

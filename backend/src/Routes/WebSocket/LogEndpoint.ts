@@ -1,8 +1,8 @@
-import {WebSocketContext, WebSocketEndpoint, WebSocketEndpointOptions} from '@stefanwerfling/figtree';
-import {SessionData} from 'flyingfish_schemas';
+import {WebSocketCloseCode, WebSocketContext, WebSocketEndpoint, WebSocketEndpointOptions} from '@stefanwerfling/figtree';
+import {SessionData, RightLog} from 'flyingfish_schemas';
 import {Vts as SchemaBuilder} from 'vts';
 import {WebSocket} from 'ws';
-import {Right} from '../../Application/ACL/Right.js';
+import {FlyingFishACLCheckUser} from '../../ACL/FlyingFishACLCheckUser.js';
 import {LogStreamHub, LogStreamSubscriber} from '../../inc/Log/LogStreamHub.js';
 
 /** Live logs; Figtree owns session validation, ACL, heartbeat and connection shutdown. */
@@ -24,10 +24,10 @@ export class LogEndpoint extends WebSocketEndpoint<unknown, SessionData> {
                 user: SchemaBuilder.object({
                     userid: SchemaBuilder.number(),
                     isLogin: SchemaBuilder.equal(true),
-                    role: SchemaBuilder.string()
+                    role: SchemaBuilder.string(),
+                    rights: SchemaBuilder.array(SchemaBuilder.string())
                 })
-            }, {objectSchema: {ignoreAdditionalItems: true}}),
-            aclRight: Right.logs_read
+            }, {objectSchema: {ignoreAdditionalItems: true}})
         };
     }
 
@@ -36,6 +36,18 @@ export class LogEndpoint extends WebSocketEndpoint<unknown, SessionData> {
      * @param ctx - the accepted connection
      */
     public override async onConnect(ctx: WebSocketContext<SessionData>): Promise<void> {
+        // Figtree's upgrade ACL takes only a role. Like Kavula's dashboard,
+        // evaluate per-user rights before exposing any application data.
+        if (!await FlyingFishACLCheckUser.check(ctx.session?.user, RightLog.logs_read)) {
+            ctx.ws.close(WebSocketCloseCode.FORBIDDEN, 'User has no access!');
+
+            return;
+        }
+
+        if (ctx.ws.readyState !== WebSocket.OPEN) {
+            return;
+        }
+
         const url = new URL(ctx.request.url ?? '', 'http://localhost');
         const areas = (url.searchParams.get('areas') ?? '').split(',').filter((entry) => entry !== '');
         const levels = (url.searchParams.get('levels') ?? '').split(',').filter((entry) => entry !== '');

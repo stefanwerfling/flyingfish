@@ -1,3 +1,4 @@
+import {FlyingFishACLSession} from '../../../ACL/FlyingFishACLSession.js';
 import {UserServiceDB} from 'flyingfish_core';
 import {Logger} from '@stefanwerfling/figtree';
 import {DefaultReturn, LoginRequest, SessionData, StatusCodes} from 'flyingfish_schemas';
@@ -27,6 +28,7 @@ export class Login {
             if (bresult) {
                 session.user.userid = user.id;
                 session.user.isLogin = true;
+                await FlyingFishACLSession.prepare(session);
 
                 Logger.getLogger().info('Login success by session: %s', session.id);
 

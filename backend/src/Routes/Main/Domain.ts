@@ -15,10 +15,12 @@ import {
     SchemaDomainRecordSaveResponse,
     SchemaDomainResponse,
     SchemaDomainSaveResponse,
-    StatusCodes
+    StatusCodes,
+    RightDomain
 } from 'flyingfish_schemas';
 import {FlyingFishRouteCheckUserLogin} from '../../Application/Server/FlyingFishRouteCheckUserLogin.js';
-import {hasPermission, hasPermissionOnResource} from '../../Application/Server/FlyingFishRouteCheckPermission.js';
+import {FlyingFishACLCheckUser} from '../../ACL/FlyingFishACLCheckUser.js';
+
 import {List} from './Domain/List.js';
 import {Delete as DomainDelete} from './Domain/Delete.js';
 import {Delete as DomainRecordDelete} from './Domain/Record/Delete.js';
@@ -55,8 +57,8 @@ export class Domain extends DefaultRoute {
                 // domain.write on that domain.
                 const body = data.body!;
                 const allowed = body.id === 0
-                    ? await hasPermission(req, 'domain.create')
-                    : await hasPermissionOnResource(req, 'domain.write', {type: 'domain', id: body.id});
+                    ? await FlyingFishACLCheckUser.checkRequest(req, RightDomain.domain_create)
+                    : await FlyingFishACLCheckUser.checkRequest(req, RightDomain.domain_write, {type: 'domain', id: body.id});
 
                 if (!allowed) {
                     return {statusCode: StatusCodes.UNAUTHORIZED};
@@ -75,7 +77,7 @@ export class Domain extends DefaultRoute {
             '/json/domain/delete',
             FlyingFishRouteCheckUserLogin,
             async(req, _res, data): Promise<DomainDeleteResponse> => {
-                if (!await hasPermissionOnResource(req, 'domain.delete', {type: 'domain', id: data.body!.id})) {
+                if (!await FlyingFishACLCheckUser.checkRequest(req, RightDomain.domain_delete, {type: 'domain', id: data.body!.id})) {
                     return {statusCode: StatusCodes.UNAUTHORIZED};
                 }
 
@@ -92,7 +94,7 @@ export class Domain extends DefaultRoute {
             '/json/domain/record/save',
             FlyingFishRouteCheckUserLogin,
             async(req, _res, data): Promise<DomainRecordSaveResponse> => {
-                if (!await hasPermissionOnResource(req, 'domain.write', {type: 'domain', id: data.body!.domain_id})) {
+                if (!await FlyingFishACLCheckUser.checkRequest(req, RightDomain.domain_write, {type: 'domain', id: data.body!.domain_id})) {
                     return {statusCode: StatusCodes.UNAUTHORIZED};
                 }
 
@@ -111,7 +113,7 @@ export class Domain extends DefaultRoute {
             async(req, _res, data): Promise<DomainRecordDeleteResponse> => {
                 // The delete request carries only the record id, not its domain, so
                 // this is a coarse global domain.write check.
-                if (!await hasPermission(req, 'domain.write')) {
+                if (!await FlyingFishACLCheckUser.checkRequest(req, RightDomain.domain_write)) {
                     return {statusCode: StatusCodes.UNAUTHORIZED};
                 }
 

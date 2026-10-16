@@ -1,23 +1,8 @@
-import {Router as ExpressRouter} from 'express';
-import {DefaultRoute} from '@stefanwerfling/figtree';
 import {
-    checkRaLifetimeInvariant,
-    DhcpLeaseDB,
-    DhcpServerConfigDB,
-    DhcpServerConfigServiceDB,
-    DhcpLeaseServiceDB,
-    NatPolicyDB,
-    NatPolicyServiceDB,
-    NetworkInterfaceDB,
-    NetworkInterfaceServiceDB,
-    NginxListenServiceDB,
-    PortForwardDB,
-    PortForwardServiceDB,
-    resolveNftablesRouterConfig,
-    WanLeaseDB,
-    WanLeaseServiceDB
-} from 'flyingfish_core';
-import {
+    RightRouter,
+    RightNetwork,
+    RightNat,
+    RightDhcp,
     AvailableInterface,
     DefaultReturn,
     RouterLanConfigResponse,
@@ -38,17 +23,37 @@ import {
     SchemaWanLeaseReport,
     StatusCodes
 } from 'flyingfish_schemas';
+import {Router as ExpressRouter} from 'express';
+import {DefaultRoute} from '@stefanwerfling/figtree';
+import {
+    checkRaLifetimeInvariant,
+    DhcpLeaseDB,
+    DhcpServerConfigDB,
+    DhcpServerConfigServiceDB,
+    DhcpLeaseServiceDB,
+    NatPolicyDB,
+    NatPolicyServiceDB,
+    NetworkInterfaceDB,
+    NetworkInterfaceServiceDB,
+    NginxListenServiceDB,
+    PortForwardDB,
+    PortForwardServiceDB,
+    resolveNftablesRouterConfig,
+    WanLeaseDB,
+    WanLeaseServiceDB
+} from 'flyingfish_core';
+
 import {FlyingFishRouteCheckServiceOrUserLogin} from '../../Application/Server/FlyingFishRouteCheckServiceOrUserLogin.js';
 import {FlyingFishConfig} from '../../Application/Config/FlyingFishConfig.js';
 import {HostInfoStore} from '../../inc/HostInfo/HostInfoStore.js';
-import {requirePermission} from '../../Application/Server/FlyingFishRouteCheckPermission.js';
+import {FlyingFishACLRouteCheckUser} from '../../ACL/FlyingFishACLRouteCheckUser.js';
 
 /**
  * In-memory store of the live host NICs the hostagent part last reported (interface
  * discovery). Ephemeral — not persisted; repopulated on each hostagent reconcile so a
  * hot-plugged USB NIC appears in the management UI's select box within one interval.
  */
-const availableInterfaces: {value: AvailableInterface[]} = {value: []};
+const availableInterfaces: {value: AvailableInterface[];} = {value: []};
 
 /**
  * Derive the LAN's ULA gateway address (with /64) from its IPv4 address for NAT66 mode:
@@ -92,7 +97,7 @@ export class Router extends DefaultRoute {
     public override getExpressRouter(): ExpressRouter {
         this._get(
             '/json/router/overview',
-            requirePermission('router.read'),
+            FlyingFishACLRouteCheckUser.check,
             async(): Promise<RouterOverviewResponse> => {
                 const natPolicy = await NatPolicyServiceDB.getInstance().get();
                 const dhcpConfigList = await DhcpServerConfigServiceDB.getInstance().findAllConfigs();
@@ -180,12 +185,13 @@ export class Router extends DefaultRoute {
                 };
             },
             {
+                aclRight: RightRouter.router_read,
                 description: 'Read the whole router config (interfaces, NAT policy, DHCP config, leases, port forwards)',
                 responseBodySchema: SchemaRouterOverviewResponse
             }
         );
 
-        this._post('/json/router/interface/save', requirePermission('network.write'), async(_req, _res, data): Promise<DefaultReturn> => {
+        this._post('/json/router/interface/save', FlyingFishACLRouteCheckUser.check, async(_req, _res, data): Promise<DefaultReturn> => {
             const body = data.body!;
             const entity = body.id === 0 ? new NetworkInterfaceDB() : await NetworkInterfaceServiceDB.getInstance().findOne(body.id) ?? new NetworkInterfaceDB();
             entity.mac_address = body.mac_address;
@@ -200,15 +206,15 @@ export class Router extends DefaultRoute {
             await NetworkInterfaceServiceDB.getInstance().save(entity);
 
             return {statusCode: StatusCodes.OK};
-        }, {description: 'Create/update a network interface', bodySchema: SchemaNetworkInterfaceEntry, responseBodySchema: SchemaDefaultReturn});
+        }, {aclRight: RightNetwork.network_write, description: 'Create/update a network interface', bodySchema: SchemaNetworkInterfaceEntry, responseBodySchema: SchemaDefaultReturn});
 
-        this._post('/json/router/interface/delete', requirePermission('network.write'), async(_req, _res, data): Promise<DefaultReturn> => {
+        this._post('/json/router/interface/delete', FlyingFishACLRouteCheckUser.check, async(_req, _res, data): Promise<DefaultReturn> => {
             await NetworkInterfaceServiceDB.getInstance().remove(data.body!.id);
 
             return {statusCode: StatusCodes.OK};
-        }, {description: 'Delete a network interface', bodySchema: SchemaRouterIdRequest, responseBodySchema: SchemaDefaultReturn});
+        }, {aclRight: RightNetwork.network_write, description: 'Delete a network interface', bodySchema: SchemaRouterIdRequest, responseBodySchema: SchemaDefaultReturn});
 
-        this._post('/json/router/nat/save', requirePermission('nat.write'), async(_req, _res, data): Promise<DefaultReturn> => {
+        this._post('/json/router/nat/save', FlyingFishACLRouteCheckUser.check, async(_req, _res, data): Promise<DefaultReturn> => {
             const body = data.body!;
             const entity = await NatPolicyServiceDB.getInstance().get() ?? new NatPolicyDB();
             entity.nat44_enabled = body.nat44_enabled;
@@ -217,9 +223,9 @@ export class Router extends DefaultRoute {
             await NatPolicyServiceDB.getInstance().save(entity);
 
             return {statusCode: StatusCodes.OK};
-        }, {description: 'Set the NAT/routing policy', bodySchema: SchemaNatPolicyEntry, responseBodySchema: SchemaDefaultReturn});
+        }, {aclRight: RightNat.nat_write, description: 'Set the NAT/routing policy', bodySchema: SchemaNatPolicyEntry, responseBodySchema: SchemaDefaultReturn});
 
-        this._post('/json/router/dhcp/save', requirePermission('dhcp.write'), async(_req, _res, data): Promise<DefaultReturn> => {
+        this._post('/json/router/dhcp/save', FlyingFishACLRouteCheckUser.check, async(_req, _res, data): Promise<DefaultReturn> => {
             const body = data.body!;
             // Per-interface DHCP: resolve the target LAN interface (explicit, else the
             // first enabled lan-role interface as a fallback for older callers).
@@ -250,11 +256,11 @@ export class Router extends DefaultRoute {
             await DhcpServerConfigServiceDB.getInstance().save(entity);
 
             return {statusCode: StatusCodes.OK};
-        }, {description: 'Set the LAN DHCP server config', bodySchema: SchemaDhcpServerConfigEntry, responseBodySchema: SchemaDefaultReturn});
+        }, {aclRight: RightDhcp.dhcp_write, description: 'Set the LAN DHCP server config', bodySchema: SchemaDhcpServerConfigEntry, responseBodySchema: SchemaDefaultReturn});
 
         // Port forwarding / inbound firewall rules (Phase 2). DNAT is NAT, so these mutations
         // reuse the `nat.write` permission (read is covered by the overview's `router.read`).
-        this._post('/json/router/portforward/save', requirePermission('nat.write'), async(_req, _res, data): Promise<DefaultReturn> => {
+        this._post('/json/router/portforward/save', FlyingFishACLRouteCheckUser.check, async(_req, _res, data): Promise<DefaultReturn> => {
             const body = data.body!;
             const entity = body.id === 0 ? new PortForwardDB() : await PortForwardServiceDB.getInstance().findOne(body.id) ?? new PortForwardDB();
             entity.proto = body.proto;
@@ -265,21 +271,21 @@ export class Router extends DefaultRoute {
             entity.target_listen_id = body.target_listen_id ?? 0;
             // A listen-target forward resolves its host/port from the listen at config time;
             // null out the manual fields so a stale pair can't linger.
-            entity.target_host = entity.target_listen_id > 0 ? '' : (body.target_host ?? '');
-            entity.target_port = entity.target_listen_id > 0 ? 0 : (body.target_port ?? 0);
+            entity.target_host = entity.target_listen_id > 0 ? '' : body.target_host ?? '';
+            entity.target_port = entity.target_listen_id > 0 ? 0 : body.target_port ?? 0;
             entity.wan_interface = body.wan_interface ?? '';
             entity.enabled = body.enabled;
             entity.description = body.description ?? '';
             await PortForwardServiceDB.getInstance().save(entity);
 
             return {statusCode: StatusCodes.OK};
-        }, {description: 'Create/update a port-forwarding / inbound firewall rule', bodySchema: SchemaPortForwardEntry, responseBodySchema: SchemaDefaultReturn});
+        }, {aclRight: RightNat.nat_write, description: 'Create/update a port-forwarding / inbound firewall rule', bodySchema: SchemaPortForwardEntry, responseBodySchema: SchemaDefaultReturn});
 
-        this._post('/json/router/portforward/delete', requirePermission('nat.write'), async(_req, _res, data): Promise<DefaultReturn> => {
+        this._post('/json/router/portforward/delete', FlyingFishACLRouteCheckUser.check, async(_req, _res, data): Promise<DefaultReturn> => {
             await PortForwardServiceDB.getInstance().remove(data.body!.id);
 
             return {statusCode: StatusCodes.OK};
-        }, {description: 'Delete a port-forwarding / inbound firewall rule', bodySchema: SchemaRouterIdRequest, responseBodySchema: SchemaDefaultReturn});
+        }, {aclRight: RightNat.nat_write, description: 'Delete a port-forwarding / inbound firewall rule', bodySchema: SchemaRouterIdRequest, responseBodySchema: SchemaDefaultReturn});
 
         // Interface discovery: the hostagent part (host-net) reports the live host NICs
         // here on its reconcile loop, so the management UI can offer a NIC select box.

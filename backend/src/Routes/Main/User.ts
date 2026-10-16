@@ -1,6 +1,5 @@
-import {Router} from 'express';
-import {DefaultRoute} from '@stefanwerfling/figtree';
 import {
+    RightUsers,
     DefaultReturn,
     SchemaDefaultReturn,
     SchemaSessionData,
@@ -11,8 +10,11 @@ import {
     UserInfoResponse,
     UserListResponse
 } from 'flyingfish_schemas';
+import {Router} from 'express';
+import {DefaultRoute} from '@stefanwerfling/figtree';
+
 import {FlyingFishRouteCheckUserLogin} from '../../Application/Server/FlyingFishRouteCheckUserLogin.js';
-import {requirePermission} from '../../Application/Server/FlyingFishRouteCheckPermission.js';
+import {FlyingFishACLRouteCheckUser} from '../../ACL/FlyingFishACLRouteCheckUser.js';
 import {Delete} from './User/Delete.js';
 import {Info} from './User/Info.js';
 import {List} from './User/List.js';
@@ -42,11 +44,12 @@ export class User extends DefaultRoute {
 
         this._get(
             '/json/user/list',
-            requirePermission('user.manage'),
+            FlyingFishACLRouteCheckUser.check,
             async(): Promise<UserListResponse> => {
                 return List.getUserList();
             },
             {
+                aclRight: RightUsers.users_manage,
                 description: 'Read the user list',
                 responseBodySchema: SchemaUserListResponse
             }
@@ -54,11 +57,12 @@ export class User extends DefaultRoute {
 
         this._post(
             '/json/user/save',
-            requirePermission('user.manage'),
+            FlyingFishACLRouteCheckUser.check,
             async(_req, _res, data): Promise<DefaultReturn> => {
                 return Save.saveUser(data.body!);
             },
             {
+                aclRight: RightUsers.users_manage,
                 description: 'Save a user',
                 bodySchema: SchemaUserEntry,
                 responseBodySchema: SchemaDefaultReturn
@@ -67,11 +71,12 @@ export class User extends DefaultRoute {
 
         this._post(
             '/json/user/delete',
-            requirePermission('user.manage'),
+            FlyingFishACLRouteCheckUser.check,
             async(_req, _res, data): Promise<DefaultReturn> => {
                 return Delete.deleteUser(data.body!);
             },
             {
+                aclRight: RightUsers.users_manage,
                 description: 'Delete a user',
                 bodySchema: SchemaUserDeleteRequest,
                 responseBodySchema: SchemaDefaultReturn

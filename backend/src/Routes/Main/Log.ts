@@ -1,8 +1,5 @@
-import {Right} from '../../Application/ACL/Right.js';
-import {Router} from 'express';
-import {DefaultRoute, Logger} from '@stefanwerfling/figtree';
-import {LogEntryDB, LogEntryServiceDB} from 'flyingfish_core';
 import {
+    RightLog,
     LogAreasResponse,
     LogEntryItem,
     LogIngestResponse,
@@ -14,8 +11,12 @@ import {
     SchemaLogQueryResponse,
     StatusCodes
 } from 'flyingfish_schemas';
+import {FlyingFishACLRouteCheckUser} from '../../ACL/FlyingFishACLRouteCheckUser.js';
+import {Router} from 'express';
+import {DefaultRoute, Logger} from '@stefanwerfling/figtree';
+import {LogEntryDB, LogEntryServiceDB} from 'flyingfish_core';
+
 import {FlyingFishRouteCheckServiceLogin} from '../../Application/Server/FlyingFishRouteCheckServiceOrUserLogin.js';
-import {FlyingFishRouteCheckUserLogin} from '../../Application/Server/FlyingFishRouteCheckUserLogin.js';
 import {LogStreamHub} from '../../inc/Log/LogStreamHub.js';
 
 /**
@@ -87,7 +88,7 @@ export class Log extends DefaultRoute {
 
         this._post(
             '/json/logs/query',
-            FlyingFishRouteCheckUserLogin,
+            FlyingFishACLRouteCheckUser.check,
             async(_req, _res, data): Promise<LogQueryResponse> => {
                 const body = data.body!;
                 const result = await LogEntryServiceDB.getInstance().query({
@@ -108,7 +109,7 @@ export class Log extends DefaultRoute {
             },
             {
                 description: 'Query the central log store (filter by area/level/text/time, newest first)',
-                aclRight: Right.logs_read,
+                aclRight: RightLog.logs_read,
                 bodySchema: SchemaLogQueryRequest,
                 responseBodySchema: SchemaLogQueryResponse
             }
@@ -116,7 +117,7 @@ export class Log extends DefaultRoute {
 
         this._get(
             '/json/logs/areas',
-            FlyingFishRouteCheckUserLogin,
+            FlyingFishACLRouteCheckUser.check,
             async(): Promise<LogAreasResponse> => {
                 const areas = await LogEntryServiceDB.getInstance().distinctAreas();
 
@@ -124,7 +125,7 @@ export class Log extends DefaultRoute {
             },
             {
                 description: 'List the distinct component areas present in the log store (for the UI filter)',
-                aclRight: Right.logs_read,
+                aclRight: RightLog.logs_read,
                 responseBodySchema: SchemaLogAreasResponse
             }
         );

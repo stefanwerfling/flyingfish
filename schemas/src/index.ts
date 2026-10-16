@@ -1,3 +1,4 @@
+export {Role, FlyingFishRights, RightLog, RightDomain, RightRouter, RightNetwork, RightNat, RightDhcp, RightCluster, RightRbac, RightUsers} from './Backend/ACL/FlyingFishACLRbac.js';
 // Base
 export {SchemaFlyingFishArgsBase} from './Base/Env/Args.js';
 

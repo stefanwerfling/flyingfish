@@ -1,3 +1,19 @@
+import {
+    RightRbac,
+    DefaultReturn,
+    RbacOverviewResponse,
+    SchemaDefaultReturn,
+    SchemaRbacAssignmentEntry,
+    SchemaRbacGroupEntry,
+    SchemaRbacIdRequest,
+    SchemaRbacMembershipEntry,
+    SchemaRbacMembershipIdRequest,
+    SchemaRbacOverviewResponse,
+    SchemaRbacPermissionEntry,
+    SchemaRbacRoleEntry,
+    SchemaRbacRolePermissionEntry,
+    StatusCodes
+} from 'flyingfish_schemas';
 import {Router} from 'express';
 import {DefaultRoute} from '@stefanwerfling/figtree';
 import {
@@ -14,22 +30,8 @@ import {
     RbacUserGroupDB,
     RbacUserGroupServiceDB
 } from 'flyingfish_core';
-import {
-    DefaultReturn,
-    RbacOverviewResponse,
-    SchemaDefaultReturn,
-    SchemaRbacAssignmentEntry,
-    SchemaRbacGroupEntry,
-    SchemaRbacIdRequest,
-    SchemaRbacMembershipEntry,
-    SchemaRbacMembershipIdRequest,
-    SchemaRbacOverviewResponse,
-    SchemaRbacPermissionEntry,
-    SchemaRbacRoleEntry,
-    SchemaRbacRolePermissionEntry,
-    StatusCodes
-} from 'flyingfish_schemas';
-import {requirePermission} from '../../Application/Server/FlyingFishRouteCheckPermission.js';
+
+import {FlyingFishACLRouteCheckUser} from '../../ACL/FlyingFishACLRouteCheckUser.js';
 import {ClusterTombstoneRecorder} from '../../Application/Hub/ClusterTombstoneRecorder.js';
 
 /**
@@ -46,7 +48,7 @@ export class Rbac extends DefaultRoute {
     public override getExpressRouter(): Router {
         this._get(
             '/json/rbac/overview',
-            requirePermission('rbac.manage'),
+            FlyingFishACLRouteCheckUser.check,
             async(): Promise<RbacOverviewResponse> => {
                 return {
                     statusCode: StatusCodes.OK,
@@ -72,12 +74,13 @@ export class Rbac extends DefaultRoute {
                 };
             },
             {
+                aclRight: RightRbac.rbac_manage,
                 description: 'Read the whole RBAC model for management',
                 responseBodySchema: SchemaRbacOverviewResponse
             }
         );
 
-        this._post('/json/rbac/group/save', requirePermission('rbac.manage'), async(_req, _res, data): Promise<DefaultReturn> => {
+        this._post('/json/rbac/group/save', FlyingFishACLRouteCheckUser.check, async(_req, _res, data): Promise<DefaultReturn> => {
             const body = data.body!;
             const entity = body.id === '' ? new RbacGroupDB() : await RbacGroupServiceDB.getInstance().findOne(body.id) ?? new RbacGroupDB();
             entity.name = body.name;
@@ -86,9 +89,9 @@ export class Rbac extends DefaultRoute {
             await RbacGroupServiceDB.getInstance().save(entity);
 
             return {statusCode: StatusCodes.OK};
-        }, {description: 'Create/update a group', bodySchema: SchemaRbacGroupEntry, responseBodySchema: SchemaDefaultReturn});
+        }, {aclRight: RightRbac.rbac_manage, description: 'Create/update a group', bodySchema: SchemaRbacGroupEntry, responseBodySchema: SchemaDefaultReturn});
 
-        this._post('/json/rbac/role/save', requirePermission('rbac.manage'), async(_req, _res, data): Promise<DefaultReturn> => {
+        this._post('/json/rbac/role/save', FlyingFishACLRouteCheckUser.check, async(_req, _res, data): Promise<DefaultReturn> => {
             const body = data.body!;
             const entity = body.id === '' ? new RbacRoleDB() : await RbacRoleServiceDB.getInstance().findOne(body.id) ?? new RbacRoleDB();
             entity.name = body.name;
@@ -96,9 +99,9 @@ export class Rbac extends DefaultRoute {
             await RbacRoleServiceDB.getInstance().save(entity);
 
             return {statusCode: StatusCodes.OK};
-        }, {description: 'Create/update a role', bodySchema: SchemaRbacRoleEntry, responseBodySchema: SchemaDefaultReturn});
+        }, {aclRight: RightRbac.rbac_manage, description: 'Create/update a role', bodySchema: SchemaRbacRoleEntry, responseBodySchema: SchemaDefaultReturn});
 
-        this._post('/json/rbac/permission/save', requirePermission('rbac.manage'), async(_req, _res, data): Promise<DefaultReturn> => {
+        this._post('/json/rbac/permission/save', FlyingFishACLRouteCheckUser.check, async(_req, _res, data): Promise<DefaultReturn> => {
             const body = data.body!;
             const entity = body.id === '' ? new RbacPermissionDB() : await RbacPermissionServiceDB.getInstance().findOne(body.id) ?? new RbacPermissionDB();
             entity.permission_key = body.permission_key;
@@ -106,9 +109,9 @@ export class Rbac extends DefaultRoute {
             await RbacPermissionServiceDB.getInstance().save(entity);
 
             return {statusCode: StatusCodes.OK};
-        }, {description: 'Create/update a permission', bodySchema: SchemaRbacPermissionEntry, responseBodySchema: SchemaDefaultReturn});
+        }, {aclRight: RightRbac.rbac_manage, description: 'Create/update a permission', bodySchema: SchemaRbacPermissionEntry, responseBodySchema: SchemaDefaultReturn});
 
-        this._post('/json/rbac/assignment/save', requirePermission('rbac.manage'), async(_req, _res, data): Promise<DefaultReturn> => {
+        this._post('/json/rbac/assignment/save', FlyingFishACLRouteCheckUser.check, async(_req, _res, data): Promise<DefaultReturn> => {
             const body = data.body!;
             const entity = body.id === '' ? new RbacRoleAssignmentDB() : await RbacRoleAssignmentServiceDB.getInstance().findOne(body.id) ?? new RbacRoleAssignmentDB();
             entity.group_id = body.group_id;
@@ -119,9 +122,9 @@ export class Rbac extends DefaultRoute {
             await RbacRoleAssignmentServiceDB.getInstance().save(entity);
 
             return {statusCode: StatusCodes.OK};
-        }, {description: 'Grant a role to a group (optionally resource-scoped)', bodySchema: SchemaRbacAssignmentEntry, responseBodySchema: SchemaDefaultReturn});
+        }, {aclRight: RightRbac.rbac_manage, description: 'Grant a role to a group (optionally resource-scoped)', bodySchema: SchemaRbacAssignmentEntry, responseBodySchema: SchemaDefaultReturn});
 
-        this._post('/json/rbac/membership/save', requirePermission('rbac.manage'), async(_req, _res, data): Promise<DefaultReturn> => {
+        this._post('/json/rbac/membership/save', FlyingFishACLRouteCheckUser.check, async(_req, _res, data): Promise<DefaultReturn> => {
             const body = data.body!;
             const entity = body.id === 0 ? new RbacUserGroupDB() : await RbacUserGroupServiceDB.getInstance().findOne(body.id) ?? new RbacUserGroupDB();
             entity.user_id = body.user_id;
@@ -129,9 +132,9 @@ export class Rbac extends DefaultRoute {
             await RbacUserGroupServiceDB.getInstance().save(entity);
 
             return {statusCode: StatusCodes.OK};
-        }, {description: 'Add a user to a group', bodySchema: SchemaRbacMembershipEntry, responseBodySchema: SchemaDefaultReturn});
+        }, {aclRight: RightRbac.rbac_manage, description: 'Add a user to a group', bodySchema: SchemaRbacMembershipEntry, responseBodySchema: SchemaDefaultReturn});
 
-        this._post('/json/rbac/rolepermission/save', requirePermission('rbac.manage'), async(_req, _res, data): Promise<DefaultReturn> => {
+        this._post('/json/rbac/rolepermission/save', FlyingFishACLRouteCheckUser.check, async(_req, _res, data): Promise<DefaultReturn> => {
             const body = data.body!;
             const entity = body.id === '' ? new RbacRolePermissionDB() : await RbacRolePermissionServiceDB.getInstance().findOne(body.id) ?? new RbacRolePermissionDB();
             entity.role_id = body.role_id;
@@ -139,7 +142,7 @@ export class Rbac extends DefaultRoute {
             await RbacRolePermissionServiceDB.getInstance().save(entity);
 
             return {statusCode: StatusCodes.OK};
-        }, {description: 'Bind a permission to a role', bodySchema: SchemaRbacRolePermissionEntry, responseBodySchema: SchemaDefaultReturn});
+        }, {aclRight: RightRbac.rbac_manage, description: 'Bind a permission to a role', bodySchema: SchemaRbacRolePermissionEntry, responseBodySchema: SchemaDefaultReturn});
 
         // Deletes below record a gossip tombstone for their id (Cluster/Mesh epic
         // 9.5.12.8 fix) — group/role/permission/assignment/role-permission are all
@@ -147,7 +150,7 @@ export class Rbac extends DefaultRoute {
         // delete would leave every other node's already-converged copy re-publishing
         // itself forever. `rbac_user_group` (membership) is node-local and never
         // gossiped, so its delete below does NOT tombstone.
-        this._post('/json/rbac/group/delete', requirePermission('rbac.manage'), async(_req, _res, data): Promise<DefaultReturn> => {
+        this._post('/json/rbac/group/delete', FlyingFishACLRouteCheckUser.check, async(_req, _res, data): Promise<DefaultReturn> => {
             const result = await RbacGroupServiceDB.getInstance().remove(data.body!.id);
 
             if (result.affected) {
@@ -155,9 +158,9 @@ export class Rbac extends DefaultRoute {
             }
 
             return {statusCode: StatusCodes.OK};
-        }, {description: 'Delete a group', bodySchema: SchemaRbacIdRequest, responseBodySchema: SchemaDefaultReturn});
+        }, {aclRight: RightRbac.rbac_manage, description: 'Delete a group', bodySchema: SchemaRbacIdRequest, responseBodySchema: SchemaDefaultReturn});
 
-        this._post('/json/rbac/role/delete', requirePermission('rbac.manage'), async(_req, _res, data): Promise<DefaultReturn> => {
+        this._post('/json/rbac/role/delete', FlyingFishACLRouteCheckUser.check, async(_req, _res, data): Promise<DefaultReturn> => {
             const result = await RbacRoleServiceDB.getInstance().remove(data.body!.id);
 
             if (result.affected) {
@@ -165,9 +168,9 @@ export class Rbac extends DefaultRoute {
             }
 
             return {statusCode: StatusCodes.OK};
-        }, {description: 'Delete a role', bodySchema: SchemaRbacIdRequest, responseBodySchema: SchemaDefaultReturn});
+        }, {aclRight: RightRbac.rbac_manage, description: 'Delete a role', bodySchema: SchemaRbacIdRequest, responseBodySchema: SchemaDefaultReturn});
 
-        this._post('/json/rbac/permission/delete', requirePermission('rbac.manage'), async(_req, _res, data): Promise<DefaultReturn> => {
+        this._post('/json/rbac/permission/delete', FlyingFishACLRouteCheckUser.check, async(_req, _res, data): Promise<DefaultReturn> => {
             const result = await RbacPermissionServiceDB.getInstance().remove(data.body!.id);
 
             if (result.affected) {
@@ -175,9 +178,9 @@ export class Rbac extends DefaultRoute {
             }
 
             return {statusCode: StatusCodes.OK};
-        }, {description: 'Delete a permission', bodySchema: SchemaRbacIdRequest, responseBodySchema: SchemaDefaultReturn});
+        }, {aclRight: RightRbac.rbac_manage, description: 'Delete a permission', bodySchema: SchemaRbacIdRequest, responseBodySchema: SchemaDefaultReturn});
 
-        this._post('/json/rbac/assignment/delete', requirePermission('rbac.manage'), async(_req, _res, data): Promise<DefaultReturn> => {
+        this._post('/json/rbac/assignment/delete', FlyingFishACLRouteCheckUser.check, async(_req, _res, data): Promise<DefaultReturn> => {
             const result = await RbacRoleAssignmentServiceDB.getInstance().remove(data.body!.id);
 
             if (result.affected) {
@@ -185,15 +188,15 @@ export class Rbac extends DefaultRoute {
             }
 
             return {statusCode: StatusCodes.OK};
-        }, {description: 'Delete a role grant', bodySchema: SchemaRbacIdRequest, responseBodySchema: SchemaDefaultReturn});
+        }, {aclRight: RightRbac.rbac_manage, description: 'Delete a role grant', bodySchema: SchemaRbacIdRequest, responseBodySchema: SchemaDefaultReturn});
 
-        this._post('/json/rbac/membership/delete', requirePermission('rbac.manage'), async(_req, _res, data): Promise<DefaultReturn> => {
+        this._post('/json/rbac/membership/delete', FlyingFishACLRouteCheckUser.check, async(_req, _res, data): Promise<DefaultReturn> => {
             await RbacUserGroupServiceDB.getInstance().remove(data.body!.id);
 
             return {statusCode: StatusCodes.OK};
-        }, {description: 'Remove a user from a group', bodySchema: SchemaRbacMembershipIdRequest, responseBodySchema: SchemaDefaultReturn});
+        }, {aclRight: RightRbac.rbac_manage, description: 'Remove a user from a group', bodySchema: SchemaRbacMembershipIdRequest, responseBodySchema: SchemaDefaultReturn});
 
-        this._post('/json/rbac/rolepermission/delete', requirePermission('rbac.manage'), async(_req, _res, data): Promise<DefaultReturn> => {
+        this._post('/json/rbac/rolepermission/delete', FlyingFishACLRouteCheckUser.check, async(_req, _res, data): Promise<DefaultReturn> => {
             const result = await RbacRolePermissionServiceDB.getInstance().remove(data.body!.id);
 
             if (result.affected) {
@@ -201,7 +204,7 @@ export class Rbac extends DefaultRoute {
             }
 
             return {statusCode: StatusCodes.OK};
-        }, {description: 'Unbind a permission from a role', bodySchema: SchemaRbacIdRequest, responseBodySchema: SchemaDefaultReturn});
+        }, {aclRight: RightRbac.rbac_manage, description: 'Unbind a permission from a role', bodySchema: SchemaRbacIdRequest, responseBodySchema: SchemaDefaultReturn});
 
         return super.getExpressRouter();
     }

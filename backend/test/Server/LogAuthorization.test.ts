@@ -1,17 +1,19 @@
 import {jest} from '@jest/globals';
 import express, {Request, Response} from 'express';
 import {createServer, IncomingMessage} from 'http';
+import {TestLogSocket} from './TestLogSocket.js';
 import {PassThrough} from 'stream';
 import {TLSSocket} from 'tls';
 import request from 'supertest';
-import {WebSocketServer as RawWebSocketServer} from 'ws';
+import {WebSocket, WebSocketServer as RawWebSocketServer} from 'ws';
 import {ACL, WebSocketServer} from '@stefanwerfling/figtree';
-import {FlyingFishACLController} from '../../src/Application/ACL/FlyingFishACLController.js';
+import {FlyingFishACLRbac} from '../../src/ACL/FlyingFishACLRbac.js';
+import {LogStreamHub} from '../../src/inc/Log/LogStreamHub.js';
 import {LogEndpoint} from '../../src/Routes/WebSocket/LogEndpoint.js';
 import {LogEntryServiceDB, PermissionService, PkiHubTrust, RbacAssignment} from 'flyingfish_core';
 import {SessionUserData, StatusCodes} from 'flyingfish_schemas';
 import {FlyingFishRouteCheckUserLogin} from '../../src/Application/Server/FlyingFishRouteCheckUserLogin.js';
-import {FlyingFishPermissions} from '../../src/Application/Server/FlyingFishPermissions.js';
+import {FlyingFishPermissions} from '../../src/ACL/FlyingFishPermissions.js';
 import {FlyingFishHttpServer} from '../../src/Application/Server/FlyingFishHttpServer.js';
 import {FlyingFishConfig} from '../../src/Application/Config/FlyingFishConfig.js';
 import {PkiTrust} from '../../src/Application/Hub/PkiTrust.js';
@@ -82,7 +84,7 @@ describe('Log authorization', () => {
     };
 
     beforeAll(() => {
-        ACL.getInstance().addController(new FlyingFishACLController());
+        ACL.getInstance().addController(new FlyingFishACLRbac());
     });
 
     beforeEach(() => {
@@ -146,22 +148,29 @@ describe('Log authorization', () => {
         expect(ingest).toHaveBeenCalledTimes(trusted ? 1 : 0);
     });
 
-    test.each([undefined, user(3), {isLogin: false, userid: 2}, user(1), user(2)])('WebSocket checks the same read permission: %j', async(sessionUser) => {
+    test.each([undefined, user(3), {isLogin: false, userid: 2}, user(1), user(2)])('WebSocket gates data using effective user rights: %j', async(sessionUser) => {
         const server = new LogServerHarness();
         const wss = server.attach(sessionUser);
-        const upgrade = jest.spyOn(RawWebSocketServer.prototype, 'handleUpgrade').mockImplementation((): void => undefined);
+        const ws = new TestLogSocket();
+        const upgrade = jest.spyOn(RawWebSocketServer.prototype, 'handleUpgrade').mockImplementation((req, _socket, _head, callback): void => {
+            callback(ws as unknown as WebSocket, req);
+        });
         const socket = new PassThrough();
-        const write = jest.spyOn(socket, 'write');
+        const baseline = LogStreamHub.getInstance().subscriberCount();
         server.upgrade(socket, '/ws/logs?areas=backend');
         await new Promise<void>((resolve): void => { setImmediate(resolve); });
-        const allowed = sessionUser?.isLogin === true && sessionUser.userid !== 3;
-        expect(upgrade).toHaveBeenCalledTimes(allowed ? 1 : 0);
-        if (!allowed) {
-            expect(write).toHaveBeenCalledWith(sessionUser?.isLogin === true ? 'HTTP/1.1 403 Forbidden\r\n\r\n' : 'HTTP/1.1 401 Unauthorized\r\n\r\n');
-            expect(socket.destroyed).toBe(true);
+        const loggedIn = sessionUser?.isLogin === true;
+        const allowed = loggedIn && sessionUser.userid !== 3;
+        expect(upgrade).toHaveBeenCalledTimes(loggedIn ? 1 : 0);
+        expect(LogStreamHub.getInstance().subscriberCount()).toBe(baseline + (allowed ? 1 : 0));
+        LogStreamHub.getInstance().publish([{area: 'backend', level: 'info', message: 'test', ts: Date.now()}]);
+        expect(ws.send).toHaveBeenCalledTimes(allowed ? 1 : 0);
+        if (loggedIn && !allowed) {
+            expect(ws.close).toHaveBeenCalledWith(4403, 'User has no access!');
         }
         socket.destroy();
         await wss.stop();
+        expect(LogStreamHub.getInstance().subscriberCount()).toBe(baseline);
     });
 
     test.each(['permission error', 'session error', 'wrong path'])('WebSocket fails closed on %s', async(reason) => {
@@ -169,7 +178,7 @@ describe('Log authorization', () => {
         const wss = server.attach(user(1), reason === 'session error' ? new Error('session failed') : undefined);
         const upgrade = jest.spyOn(RawWebSocketServer.prototype, 'handleUpgrade').mockImplementation((): void => undefined);
         if (reason === 'permission error') {
-            jest.spyOn(permissions, 'can').mockRejectedValue(new Error('DB unavailable'));
+            jest.spyOn(permissions, 'rightsForUser').mockRejectedValue(new Error('DB unavailable'));
         }
         const socket = new PassThrough();
         server.upgrade(socket, reason === 'wrong path' ? '/ws/logs-other' : '/ws/logs');

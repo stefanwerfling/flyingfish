@@ -1,7 +1,7 @@
 import {HttpServer} from '@stefanwerfling/figtree';
 import {Request, RequestHandler} from 'express';
 import {isServiceAuthenticated} from './FlyingFishRouteCheckServiceOrUserLogin.js';
-import {FlyingFishACLSession} from '../ACL/FlyingFishACLSession.js';
+import {FlyingFishACLSession} from '../../ACL/FlyingFishACLSession.js';
 
 /**
  * FlyingFishHttpServer
@@ -59,7 +59,7 @@ export class FlyingFishHttpServer extends HttpServer {
     }
 
     /**
-     * Prepare the server-controlled ACL role after Figtree loads a WebSocket session.
+     * Refresh effective ACL rights after Figtree loads a WebSocket session.
      * @returns the session parser used by Figtree's WebSocketServer
      */
     public override getSessionParser(): RequestHandler | null {
@@ -74,7 +74,14 @@ export class FlyingFishHttpServer extends HttpServer {
                 if (error) {
                     Reflect.deleteProperty(req, 'session');
                 } else {
-                    FlyingFishACLSession.prepare(req.session);
+                    FlyingFishACLSession.prepare(req.session).then((): void => {
+                        next();
+                    }).catch((policyError: unknown): void => {
+                        Reflect.deleteProperty(req, 'session');
+                        next(policyError);
+                    });
+
+                    return;
                 }
 
                 next(error);

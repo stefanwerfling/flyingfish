@@ -2,9 +2,8 @@ import {PermissionService, RbacDbDataSource} from 'flyingfish_core';
 
 /**
  * App-wide accessor for the RBAC {@link PermissionService} backed by the database
- * (RBAC epic 9.5.13). Route guards and handlers call
- * `FlyingFishPermissions.getInstance().can(userId, permission, resource?)` to enforce
- * rights.
+ * (RBAC epic 9.5.13). Supplies effective group/role grants
+ * to the Figtree ACL controller; core mesh consumers retain their scoped can() API.
  */
 export class FlyingFishPermissions {
 

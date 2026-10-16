@@ -85,10 +85,23 @@ export class PermissionService {
      * @param resource - the resource the action targets, if any
      */
     public async can(userId: number, permission: string, resource?: RbacResource): Promise<boolean> {
+        const keys = new Set(await this.rightsForUser(userId, resource));
+
+        return keys.has(RBAC_PERMISSION_WILDCARD) || keys.has(permission);
+    }
+
+    /**
+     * Effective permission keys from every matching group/role grant.
+     * Global requests exclude scoped grants; resource requests include only global
+     * grants and grants for the exact requested resource.
+     * @param userId - the local user id
+     * @param resource - optional resource scope
+     */
+    public async rightsForUser(userId: number, resource?: RbacResource): Promise<string[]> {
         const groupIds = await this._source.groupIdsForUser(userId);
 
         if (groupIds.length === 0) {
-            return false;
+            return [];
         }
 
         const assignments = await this._source.assignmentsForGroups(groupIds);
@@ -101,12 +114,10 @@ export class PermissionService {
         }
 
         if (roleIds.size === 0) {
-            return false;
+            return [];
         }
 
-        const keys = new Set(await this._source.permissionKeysForRoles(Array.from(roleIds)));
-
-        return keys.has(RBAC_PERMISSION_WILDCARD) || keys.has(permission);
+        return [...new Set(await this._source.permissionKeysForRoles(Array.from(roleIds)))];
     }
 
     /**
