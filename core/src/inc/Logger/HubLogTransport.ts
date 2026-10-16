@@ -1,4 +1,5 @@
 import TransportStream from 'winston-transport';
+import {SchemaLogIngestResponse, StatusCodes} from 'flyingfish_schemas';
 
 /**
  * One log record as shipped to the Hub's ingest endpoint. Mirrors the backend ingest
@@ -71,6 +72,11 @@ export type HubLogTransportOptions = {
      * Injectable fetch (tests). Defaults to the global `fetch`.
      */
     fetchImpl?: typeof fetch;
+
+    /**
+     * Timeout for the complete request, including the response body. Default 10000 ms.
+     */
+    requestTimeoutMs?: number;
 };
 
 /**
@@ -107,6 +113,8 @@ export class HubLogTransport extends TransportStream {
 
     private readonly _fetch: typeof fetch;
 
+    private readonly _requestTimeoutMs: number;
+
     private _queue: HubLogRecord[] = [];
 
     private _timer: NodeJS.Timeout | null = null;
@@ -125,6 +133,7 @@ export class HubLogTransport extends TransportStream {
         this._maxQueue = options.maxQueue ?? 2000;
         this._batchSize = options.batchSize ?? 50;
         this._fetch = options.fetchImpl ?? fetch;
+        this._requestTimeoutMs = options.requestTimeoutMs ?? 10000;
 
         const flushIntervalMs = options.flushIntervalMs ?? 2000;
 
@@ -188,16 +197,40 @@ export class HubLogTransport extends TransportStream {
 
         this._sending = true;
         const batch = this._queue.splice(0, this._batchSize);
+        const controller = new AbortController();
+        const timeout = setTimeout((): void => controller.abort(), this._requestTimeoutMs);
+        timeout.unref();
 
         try {
-            await this._fetch(`${this._hubUrl}/json/logs/ingest`, {
+            const response = await this._fetch(`${this._hubUrl}/json/logs/ingest`, {
                 method: 'POST',
+                signal: controller.signal,
                 headers: {
                     'content-type': 'application/json',
                     [HEADER_REGISTRY_SECRET]: this._secret
                 },
                 body: JSON.stringify({records: batch})
             });
+
+            if (!response.ok) {
+                await response.body?.cancel();
+                throw new Error('Log ingest HTTP error');
+            }
+
+            const result: unknown = await response.json();
+
+            if (!SchemaLogIngestResponse.validate(result, []) || result.statusCode !== StatusCodes.OK ||
+                !Number.isInteger(result.accepted) || result.accepted < 0 || result.accepted > batch.length) {
+                throw new Error('Invalid log ingest acknowledgement');
+            }
+
+            // Ingest persists a prefix when its batch cap is exceeded. Retry only the
+            // unacknowledged suffix; acknowledged records must not be sent twice.
+            batch.splice(0, result.accepted);
+
+            if (batch.length > 0) {
+                throw new Error('Log ingest only partially accepted the batch');
+            }
         } catch {
             // Re-queue at the front and let the overflow guard cap it; never throw.
             this._queue = batch.concat(this._queue);
@@ -206,6 +239,7 @@ export class HubLogTransport extends TransportStream {
                 this._queue.splice(0, this._queue.length - this._maxQueue);
             }
         } finally {
+            clearTimeout(timeout);
             this._sending = false;
         }
     }
