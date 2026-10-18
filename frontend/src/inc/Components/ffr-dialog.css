@@ -110,3 +110,13 @@
 .ffr-modal .ffr-btn.ffr-primary:hover { background: var(--accent-ink); }
 
 @media (prefers-reduced-motion: reduce) { .ffr-modal * { transition: none !important; } }
+
+/* Domain permissions — per-domain role grants (list of group → role grants with
+   their effective permission keys as pills, plus a per-row remove button). */
+.ffr-modal .ffr-grants { display: flex; flex-direction: column; gap: 8px; }
+.ffr-modal .ffr-grants-empty { font-size: 12px; color: var(--faint); font-style: italic; }
+.ffr-modal .ffr-grant-row { display: flex; align-items: center; gap: 10px; padding: 8px 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface2); }
+.ffr-modal .ffr-grant-main { font-size: 13px; color: var(--ink); font-weight: 600; white-space: nowrap; }
+.ffr-modal .ffr-grant-rights { display: flex; flex-wrap: wrap; gap: 4px; flex: 1; }
+.ffr-modal .ffr-pill { font-family: var(--mono); font-size: 10.5px; padding: 2px 7px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--accent); }
+.ffr-modal .ffr-grant-row .ffr-btn { padding: 5px 11px; font-size: 12px; margin-left: auto; }

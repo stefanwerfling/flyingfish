@@ -32,6 +32,7 @@ import {Domain as DomainAPI} from '../Api/Domain.js';
 import {Nginx as NginxAPI} from '../Api/Nginx.js';
 import {BasePage} from './BasePage.js';
 import {DomainEditModal} from './Domains/DomainEditModal.js';
+import {DomainPermissionsModal} from './Domains/DomainPermissionsModal.js';
 import {DomainRecordEditModal} from './Domains/DomainRecordEditModal.js';
 
 /**
@@ -58,6 +59,18 @@ export class Domains extends BasePage {
     protected _domainRecordDialog: DomainRecordEditModal;
 
     /**
+     * per-domain permissions dialog (RBAC epic 9.5.13)
+     * @protected
+     */
+    protected _domainPermissionsDialog: DomainPermissionsModal;
+
+    /**
+     * the "Add Domain" navbar link — hidden when the user lacks domain.create
+     * @protected
+     */
+    protected _addDomainLink: LeftNavbarLink;
+
+    /**
      * constructor
      */
     public constructor() {
@@ -69,8 +82,12 @@ export class Domains extends BasePage {
 
         this._domainRecordDialog = new DomainRecordEditModal();
 
-        // eslint-disable-next-line no-new
-        new LeftNavbarLink(this._wrapper.getNavbar().getLeftNavbar(), 'Add Domain', () => {
+        this._domainPermissionsDialog = new DomainPermissionsModal();
+        this._domainPermissionsDialog.setToast((icon, title) => {
+            this._toast.fire({icon: icon, title: title});
+        });
+
+        this._addDomainLink = new LeftNavbarLink(this._wrapper.getNavbar().getLeftNavbar(), 'Add Domain', () => {
             this._domainDialog.resetValues();
             this._domainDialog.setTitle('Domain Add');
             this._domainDialog.show();
@@ -198,6 +215,10 @@ export class Domains extends BasePage {
             content.empty();
 
             const domains = await DomainAPI.getDomains();
+
+            // Hide "Add Domain" unless the user holds the global domain.create right. The
+            // backend enforces it too; this only keeps the UI honest (RBAC epic 9.5.13).
+            this._addDomainLink.getLiElement().toggle(domains.can_create ?? true);
 
             // map domains by parent -----------------------------------------------------------------------------------
 
@@ -332,7 +353,13 @@ export class Domains extends BasePage {
                             ButtonType.borderless
                         );
 
-                        if (!domain.fix) {
+                        // Per-domain RBAC (9.5.13): show each action only when the user
+                        // holds the matching right on THIS domain. `access` is absent only
+                        // on the internal cluster IPC list (never the browser), so a
+                        // missing flag falls back to allow — the backend enforces regardless.
+                        const access = domain.access;
+
+                        if (!domain.fix && (access?.write ?? true)) {
                             btnMenu.addMenuItem(
                                 'Edit',
                                 funcEdit,
@@ -354,7 +381,17 @@ export class Domains extends BasePage {
                             );
                         }
 
-                        if (!domain.fix) {
+                        if (access?.manage_permissions) {
+                            btnMenu.addMenuItem(
+                                'Manage permissions',
+                                (): void => {
+                                    this._domainPermissionsDialog.open(domain.id, domain.name);
+                                },
+                                IconFa.lock
+                            );
+                        }
+
+                        if (!domain.fix && (access?.delete ?? true)) {
                             btnMenu.addDivider();
                             btnMenu.addMenuItem(
                                 'Delete',
