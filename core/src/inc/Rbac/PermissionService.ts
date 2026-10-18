@@ -121,6 +121,25 @@ export class PermissionService {
     }
 
     /**
+     * Snapshot current grants for a single list request, avoiding DB queries per domain.
+     * @param userId - the local user id
+     */
+    public async snapshotForUser(userId: number): Promise<PermissionService> {
+        const groups = await this._source.groupIdsForUser(userId);
+        const assignments = await this._source.assignmentsForGroups(groups);
+        const roles = [...new Set(assignments.map((assignment) => assignment.roleId))];
+        const entries = await Promise.all(roles.map(async(role): Promise<[string, string[]]> =>
+            [role, await this._source.permissionKeysForRoles([role])]));
+        const permissions = new Map(entries);
+
+        return new PermissionService({
+            groupIdsForUser: async(id): Promise<string[]> => id === userId ? groups : [],
+            assignmentsForGroups: async(): Promise<RbacAssignment[]> => assignments,
+            permissionKeysForRoles: async(ids): Promise<string[]> => ids.flatMap((id) => permissions.get(id) ?? [])
+        });
+    }
+
+    /**
      * Whether a grant applies to the current check: a global grant always does; a
      * scoped grant only when the check targets that exact resource.
      * @param assignment - the role grant

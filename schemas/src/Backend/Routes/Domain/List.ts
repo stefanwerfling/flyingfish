@@ -33,7 +33,12 @@ export const SchemaDomainData = Vts.object({
     parent_id: Vts.number(),
     // Cluster failover priority for this domain on this node (9.5.14): lower =
     // primary. Optional so existing clients stay compatible until the UI sets it.
-    cluster_priority: Vts.optional(Vts.number())
+    cluster_priority: Vts.optional(Vts.number()),
+    access: Vts.optional(Vts.object({
+        write: Vts.boolean(),
+        delete: Vts.boolean(),
+        manage_permissions: Vts.boolean()
+    }))
 });
 
 /**
@@ -45,7 +50,8 @@ export type DomainData = ExtractSchemaResultType<typeof SchemaDomainData>;
  * DomainResponse
  */
 export const SchemaDomainResponse = SchemaDefaultReturn.extend({
-    list: Vts.array(SchemaDomainData)
+    list: Vts.array(SchemaDomainData),
+    can_create: Vts.optional(Vts.boolean())
 });
 
 /**

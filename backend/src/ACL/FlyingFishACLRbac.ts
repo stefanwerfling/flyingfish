@@ -12,7 +12,7 @@ export class FlyingFishACLRbac extends ACLRbac<Role, FlyingFishRights> {
 
     public static readonly RIGHTS: RightsTree = {
         [RightLog.logs]: {[RightLog.logs_read]: {}},
-        [RightDomain.domain]: {[RightDomain.domain_read]: {}, [RightDomain.domain_create]: {}, [RightDomain.domain_write]: {}, [RightDomain.domain_delete]: {}},
+        [RightDomain.domain]: {[RightDomain.domain_read]: {}, [RightDomain.domain_create]: {}, [RightDomain.domain_write]: {}, [RightDomain.domain_delete]: {}, [RightDomain.domain_permissions_manage]: {}},
         [RightRouter.router]: {[RightRouter.router_read]: {}},
         [RightNetwork.network]: {[RightNetwork.network_write]: {}},
         [RightNat.nat]: {[RightNat.nat_write]: {}},

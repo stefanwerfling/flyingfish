@@ -22,6 +22,7 @@ import {AddLogEntry1790300000000} from '../../../inc/Db/MariaDb/migrations/17903
 import {AddPortForwardWanInterface1790400000000} from '../../../inc/Db/MariaDb/migrations/1790400000000-AddPortForwardWanInterface.js';
 import {AddPortForwardTargetListen1790500000000} from '../../../inc/Db/MariaDb/migrations/1790500000000-AddPortForwardTargetListen.js';
 import {AddPluginConfig1790600000000} from '../../../inc/Db/MariaDb/migrations/1790600000000-AddPluginConfig.js';
+import {AddDomainClusterUuid1790700000000} from '../../../inc/Db/MariaDb/migrations/1790700000000-AddDomainClusterUuid.js';
 import {AddPkiTables1788500000000} from '../../../inc/Db/MariaDb/migrations/1788500000000-AddPkiTables.js';
 import {InitialSchema1787961600000} from '../../../inc/Db/MariaDb/migrations/1787961600000-InitialSchema.js';
 
@@ -72,7 +73,8 @@ export class DBLoader extends CoreDBLoader {
             AddLogEntry1790300000000,
             AddPortForwardWanInterface1790400000000,
             AddPortForwardTargetListen1790500000000,
-            AddPluginConfig1790600000000
+            AddPluginConfig1790600000000,
+            AddDomainClusterUuid1790700000000
         ];
     }
 

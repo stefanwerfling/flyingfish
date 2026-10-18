@@ -1,3 +1,4 @@
+import {webcrypto} from 'crypto';
 import {DomainDB, DomainServiceDB} from 'flyingfish_core';
 import {DomainData, DomainSaveResponse, StatusCodes} from 'flyingfish_schemas';
 
@@ -35,6 +36,13 @@ export class Save {
 
         if (aDomain === null) {
             aDomain = new DomainDB();
+        }
+
+        // Assign the cluster-stable identifier once, on create (9.5.13). Per-domain RBAC
+        // grants scope by this UUID so they gossip across the mesh; it must never change
+        // for the life of the domain. Backfilled for pre-existing rows by migration.
+        if (aDomain.cluster_uuid === undefined || aDomain.cluster_uuid === '') {
+            aDomain.cluster_uuid = webcrypto.randomUUID();
         }
 
         aDomain.domainname = data.name.toLowerCase();

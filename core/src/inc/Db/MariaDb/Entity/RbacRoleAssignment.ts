@@ -5,9 +5,11 @@ import {DBBaseEntityUuid} from '../DBBaseEntityUuid.js';
  * RbacRoleAssignment — grants a role to a group, optionally scoped to a resource
  * (RBAC epic 9.5.13/9.5.12.4). This is what makes rights per-resource: an empty
  * `resource_type` (and `resource_id` 0 / `resource_uuid` '') is a GLOBAL grant; otherwise
- * the grant applies only to that resource, e.g. resource_type `domain` + resource_id the
- * domain id (node-local int), or resource_type `node-group` + resource_uuid the group's
- * cluster-stable UUID. Plain id-column join, no DB foreign keys. A cluster-global POLICY
+ * the grant applies only to that resource. Cluster-addressable resource types scope by
+ * `resource_uuid` — a cluster-stable UUID (e.g. `node-group`, or `domain` via its
+ * `cluster_uuid`) — so the grant gossips and means the same resource on every node;
+ * `resource_id` (node-local int) is kept only for any resource type still keyed that way.
+ * Plain id-column join, no DB foreign keys. A cluster-global POLICY
  * entity: its own id and the group/role refs are cluster-stable UUIDs so the grant
  * gossips/shares across nodes (9.5.12, A+C).
  */
@@ -45,8 +47,8 @@ export class RbacRoleAssignment extends DBBaseEntityUuid {
     public resource_type!: string;
 
     /**
-     * the resource id this grant is scoped to (0 = none/global) — used by node-local
-     * int-keyed resource types (e.g. `domain`)
+     * the resource id this grant is scoped to (0 = none/global) — legacy node-local
+     * int-keyed scope, kept for any resource type not addressed cluster-wide
      */
     @Column({
         default: 0
@@ -55,7 +57,7 @@ export class RbacRoleAssignment extends DBBaseEntityUuid {
 
     /**
      * the resource uuid this grant is scoped to ('' = none/global) — used by
-     * cluster-stable UUID-keyed resource types (e.g. `node-group`); mutually exclusive
+     * cluster-addressable resource types (e.g. `node-group`, `domain`); mutually exclusive
      * with `resource_id`, which field is meaningful depends on `resource_type`
      */
     @Column({

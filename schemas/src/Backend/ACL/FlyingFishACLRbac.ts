@@ -17,7 +17,8 @@ export enum RightDomain {
     domain_read = 'domain.read',
     domain_create = 'domain.create',
     domain_write = 'domain.write',
-    domain_delete = 'domain.delete'
+    domain_delete = 'domain.delete',
+    domain_permissions_manage = 'domain.permissions.manage'
 }
 
 /** RightRouter permission keys, shared by backend and frontend. */

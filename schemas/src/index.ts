@@ -665,3 +665,4 @@ export {
     SchemaSshConfigChangesResponse,
     SshConfigChangesResponse
 } from './Backend/Routes/Ssh/ConfigChanges.js';
+export {SchemaDomainPermissionsRequest, SchemaDomainPermissionSave, SchemaDomainPermissionDelete, SchemaDomainPermissionsResponse, DomainPermissionsRequest, DomainPermissionSave, DomainPermissionDelete, DomainPermissionsResponse} from './Backend/Routes/Domain/Permissions.js';

@@ -80,7 +80,7 @@ import {FlyingFishACLRouteCheckUser} from '../../ACL/FlyingFishACLRouteCheckUser
 import {FlyingFishPermissions} from '../../ACL/FlyingFishPermissions.js';
 import {DefaultRoute, Logger} from '@stefanwerfling/figtree';
 import {FlyingFishRouteCheckUserLogin} from '../../Application/Server/FlyingFishRouteCheckUserLogin.js';
-import {FlyingFishRouteCheckServiceOrUserLogin} from '../../Application/Server/FlyingFishRouteCheckServiceOrUserLogin.js';
+import {FlyingFishRouteCheckServiceLogin, FlyingFishRouteCheckServiceOrUserLogin} from '../../Application/Server/FlyingFishRouteCheckServiceOrUserLogin.js';
 import {HubRegistryService} from '../../Application/Hub/HubRegistryService.js';
 import {List as DomainList} from './Domain/List.js';
 import {Save as DomainSave} from './Domain/Save.js';
@@ -600,8 +600,8 @@ export class Registry extends DefaultRoute {
         // directly, it is same-instance Hub<->clusterserver IPC.
         this._get(
             '/json/registry/cluster/local-domains',
-            FlyingFishRouteCheckServiceOrUserLogin,
-            async(): Promise<DomainResponse> => DomainList.getDomains(),
+            FlyingFishRouteCheckServiceLogin,
+            async(): Promise<DomainResponse> => DomainList.getDomains(null),
             {
                 description: 'This node\'s own domains (for a peer clusterserver to relay over the mesh)',
                 responseBodySchema: SchemaDomainResponse
@@ -706,7 +706,7 @@ export class Registry extends DefaultRoute {
         // mutation logic is the existing local Domain.saveDomain, unchanged.
         this._post(
             '/json/registry/cluster/local-domain-save',
-            FlyingFishRouteCheckServiceOrUserLogin,
+            FlyingFishRouteCheckServiceLogin,
             async(_req, _res, data): Promise<DomainSaveResponse> => DomainSave.saveDomain(data.body!),
             {
                 description: 'Save a domain in THIS node\'s own database (for a peer clusterserver to relay over the mesh)',
@@ -718,7 +718,7 @@ export class Registry extends DefaultRoute {
         // This node's own domain delete, mirrors local-domain-save above.
         this._post(
             '/json/registry/cluster/local-domain-delete',
-            FlyingFishRouteCheckServiceOrUserLogin,
+            FlyingFishRouteCheckServiceLogin,
             async(_req, _res, data): Promise<DomainDeleteResponse> => DomainDelete.deleteDomain(data.body!),
             {
                 description: 'Delete a domain in THIS node\'s own database (for a peer clusterserver to relay over the mesh)',
