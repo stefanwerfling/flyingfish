@@ -7,7 +7,7 @@ import {
     SchemaSettingsResponse,
     SettingsResponse
 } from 'flyingfish_schemas';
-import {FlyingFishRouteCheckUserLogin} from '../../Application/Server/FlyingFishRouteCheckUserLogin.js';
+import {FlyingFishACLRouteCheckUser} from '../../ACL/FlyingFishACLRouteCheckUser.js';
 import {List} from './Settings/List.js';
 import {Save} from './Settings/Save.js';
 
@@ -22,11 +22,12 @@ export class Settings extends DefaultRoute {
     public override getExpressRouter(): Router {
         this._get(
             '/json/settings/list',
-            FlyingFishRouteCheckUserLogin,
+            FlyingFishACLRouteCheckUser.check,
             async(): Promise<SettingsResponse> => {
                 return List.getList();
             },
             {
+                aclRight: 'settings.read',
                 description: 'Read the settings list',
                 responseBodySchema: SchemaSettingsResponse
             }
@@ -34,11 +35,12 @@ export class Settings extends DefaultRoute {
 
         this._post(
             '/json/settings/save',
-            FlyingFishRouteCheckUserLogin,
+            FlyingFishACLRouteCheckUser.check,
             async(_req, _res, data): Promise<DefaultReturn> => {
                 return Save.saveSettings(data.body!);
             },
             {
+                aclRight: 'settings.write',
                 description: 'Save the settings list',
                 bodySchema: SchemaSettingsList,
                 responseBodySchema: SchemaDefaultReturn

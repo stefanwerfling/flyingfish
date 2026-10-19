@@ -12,7 +12,7 @@ import {
     SslListWildcardResponse,
     SslProvidersResponse
 } from 'flyingfish_schemas';
-import {FlyingFishRouteCheckUserLogin} from '../../Application/Server/FlyingFishRouteCheckUserLogin.js';
+import {FlyingFishACLRouteCheckUser} from '../../ACL/FlyingFishACLRouteCheckUser.js';
 import {Details} from './Ssl/Details.js';
 import {ListWildcard} from './Ssl/ListWildcard.js';
 import {Providers} from './Ssl/Providers.js';
@@ -29,11 +29,12 @@ export class Ssl extends DefaultRoute {
     public override getExpressRouter(): Router {
         this._get(
             '/json/ssl/provider/list',
-            FlyingFishRouteCheckUserLogin,
+            FlyingFishACLRouteCheckUser.check,
             async(): Promise<SslProvidersResponse> => {
                 return Providers.getProviders();
             },
             {
+                aclRight: 'ssl.read',
                 description: 'Read the SSL provider list',
                 responseBodySchema: SchemaSslProvidersResponse
             }
@@ -41,11 +42,12 @@ export class Ssl extends DefaultRoute {
 
         this._post(
             '/json/ssl/cert/details',
-            FlyingFishRouteCheckUserLogin,
+            FlyingFishACLRouteCheckUser.check,
             async(_req, _res, data): Promise<SslDetailsResponse> => {
                 return Details.getCertDetails(data.body!);
             },
             {
+                aclRight: 'ssl.read',
                 description: 'Read certificate details',
                 bodySchema: SchemaSslDetailsRequest,
                 responseBodySchema: SchemaSslDetailsResponse
@@ -54,11 +56,12 @@ export class Ssl extends DefaultRoute {
 
         this._get(
             '/json/ssl/run/service',
-            FlyingFishRouteCheckUserLogin,
+            FlyingFishACLRouteCheckUser.check,
             async(): Promise<DefaultReturn> => {
                 return Run.rundService();
             },
             {
+                aclRight: 'ssl.write',
                 description: 'Run the SSL certificate service',
                 responseBodySchema: SchemaDefaultReturn
             }
@@ -66,11 +69,12 @@ export class Ssl extends DefaultRoute {
 
         this._post(
             '/json/ssl/cert/wildcards',
-            FlyingFishRouteCheckUserLogin,
+            FlyingFishACLRouteCheckUser.check,
             async(_req, _res, data): Promise<SslListWildcardResponse> => {
                 return ListWildcard.getAllCertforWildcard(data.body!);
             },
             {
+                aclRight: 'ssl.read',
                 description: 'Read all certificates usable for a wildcard',
                 bodySchema: SchemaSslListWildcardRequest,
                 responseBodySchema: SchemaSslListWildcardResponse

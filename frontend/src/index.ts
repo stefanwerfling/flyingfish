@@ -176,7 +176,7 @@ import {UtilRedirect} from './inc/Utils/UtilRedirect.js';
         // manage right (rbac/users). Summary is always shown.
         const dcTabs: NavTab[] = [
             {key: 'overview', label: 'Summary', icon: '📊', group: 'status', make: (): BasePage => new ClusterView('overview')},
-            ...hasPart('cluster') ? [
+            ...hasPart('cluster') && hasRight('cluster.read') ? [
                 {key: 'nodes', label: 'Nodes', icon: '🖥️', group: 'cluster', make: (): BasePage => new ClusterView('nodes')},
                 {key: 'groups', label: 'Groups', icon: '🗂️', group: 'cluster', make: (): BasePage => new ClusterView('groups')},
                 {key: 'enrollment', label: 'Add a node', icon: '➕', group: 'cluster', make: (): BasePage => new ClusterView('enrollment')},
@@ -186,53 +186,50 @@ import {UtilRedirect} from './inc/Utils/UtilRedirect.js';
             ...hasRight('rbac.manage') || hasRight('user.manage')
                 ? [{key: 'users', label: 'Users & RBAC', icon: '👥', group: 'access', make: (): BasePage => new UsersPage()}]
                 : [],
-            ...hasPart('pki') ? [{key: 'pki', label: 'PKI (CA)', icon: '🔐', group: 'access', make: (): BasePage => new PkiPage()}] : []
+            ...hasPart('pki') && hasRight('pki.read') ? [{key: 'pki', label: 'PKI (CA)', icon: '🔐', group: 'access', make: (): BasePage => new PkiPage()}] : []
         ];
 
         // Node categories gated by the part that implements them (coupled to the Registry)
-        // AND by the user's read right where one exists: Reverse Proxy → nginx, Router →
-        // hostagent + router.read, DNS → dns + domain.read / ddns, the Cluster page →
-        // cluster, Logs → logs.read. Modules without a defined right stay visible to any
-        // logged-in user. Categories with no remaining leaves drop out.
+        // AND by the user's read right for that module (RBAC epic 9.5.13): each leaf shows
+        // only when the registered part is present and the user holds `<module>.read`.
+        // Categories with no remaining leaves drop out. Dashboard (node leaf) + Summary
+        // (datacenter) stay as the always-available landing.
         const localGroups: NavGroup[] = [
             {
                 key: 'system', label: 'System', icon: '⚙️', leaves: [
-                    {key: 'mode', label: 'Mode', icon: '🎛️', make: (): BasePage => new SystemMode()},
-                    {key: 'gateway', label: 'Gateway', icon: '🌐', make: (): BasePage => new GatewayPage()},
-                    ...hasPart('cluster') ? [{key: 'cluster', label: 'Cluster', icon: '🔗', make: (): BasePage => new NodeCluster()}] : [],
-                    {key: 'registry', label: 'Registry', icon: '🧩', make: (): BasePage => new RegistryPage()},
-                    {key: 'plugins', label: 'Plugins', icon: '🔌', make: (): BasePage => new PluginsPage()},
+                    ...hasRight('system.read') ? [{key: 'mode', label: 'Mode', icon: '🎛️', make: (): BasePage => new SystemMode()}] : [],
+                    ...hasRight('gateway.read') ? [{key: 'gateway', label: 'Gateway', icon: '🌐', make: (): BasePage => new GatewayPage()}] : [],
+                    ...hasPart('cluster') && hasRight('cluster.read') ? [{key: 'cluster', label: 'Cluster', icon: '🔗', make: (): BasePage => new NodeCluster()}] : [],
+                    ...hasRight('registry.read') ? [{key: 'registry', label: 'Registry', icon: '🧩', make: (): BasePage => new RegistryPage()}] : [],
+                    ...hasRight('plugin.read') ? [{key: 'plugins', label: 'Plugins', icon: '🔌', make: (): BasePage => new PluginsPage()}] : [],
                     ...hasRight('logs.read') ? [{key: 'logs', label: 'Logs', icon: '📜', make: (): BasePage => new LogPage()}] : []
                 ]
             },
             {
                 // In router mode the Router page manages the host NICs (roles/addressing/NAT);
-                // in attach mode it renders a read-only interface view with the firewall /
-                // port-forwarding panel still editable. UpnpNat is a router-mode-only feature.
-                // Both need the hostagent part (network devices).
+                // in attach mode it renders a read-only interface view. UpnpNat is a
+                // router-mode-only feature. Both need the hostagent part + the read right.
                 key: 'router', label: 'Router', icon: '🧭', leaves: [
                     ...hasPart('hostagent') && hasRight('router.read') ? [{key: 'router', label: 'Router', icon: '🧭', make: (): BasePage => new RouterPage()}] : [],
-                    ...hasPart('hostagent') && getNodeMode() === 'router'
+                    ...hasPart('hostagent') && getNodeMode() === 'router' && hasRight('upnpnat.read')
                         ? [{key: 'upnpnat', label: 'UpnpNat', icon: '🗺️', make: (): BasePage => new UpnpNatPage()}]
                         : []
                 ]
             },
             {
-                key: 'proxy', label: 'Reverse Proxy', icon: '🔀', leaves: hasPart('nginx') ? [
-                    {key: 'routes', label: 'Routes', icon: '🧵', make: (): BasePage => new RoutesPage()},
-                    {key: 'listens', label: 'Listens', icon: '🚪', make: (): BasePage => new ListensPage()},
-                    {key: 'credential', label: 'Credentials', icon: '📓', make: (): BasePage => new CredentialPage()},
-                    {key: 'ipaccess', label: 'IP Access', icon: '🔒', make: (): BasePage => new IpAccess()},
-                    {key: 'settings', label: 'Settings', icon: '⚙️', make: (): BasePage => new SettingsPage()}
-                ] : []
+                key: 'proxy', label: 'Reverse Proxy', icon: '🔀', leaves: [
+                    ...hasPart('nginx') && hasRight('route.read') ? [{key: 'routes', label: 'Routes', icon: '🧵', make: (): BasePage => new RoutesPage()}] : [],
+                    ...hasPart('nginx') && hasRight('listen.read') ? [{key: 'listens', label: 'Listens', icon: '🚪', make: (): BasePage => new ListensPage()}] : [],
+                    ...hasPart('nginx') && hasRight('credential.read') ? [{key: 'credential', label: 'Credentials', icon: '📓', make: (): BasePage => new CredentialPage()}] : [],
+                    ...hasPart('nginx') && hasRight('ipaccess.read') ? [{key: 'ipaccess', label: 'IP Access', icon: '🔒', make: (): BasePage => new IpAccess()}] : [],
+                    ...hasPart('nginx') && hasRight('settings.read') ? [{key: 'settings', label: 'Settings', icon: '⚙️', make: (): BasePage => new SettingsPage()}] : []
+                ]
             },
             {
                 key: 'dns', label: 'DNS', icon: '🌐', leaves: [
                     ...hasPart('dns') && hasRight('domain.read') ? [{key: 'domains', label: 'Domains', icon: '🏷️', make: (): BasePage => new DomainsPage()}] : [],
-                    ...hasPart('ddns') ? [
-                        {key: 'dyndnsserver', label: 'DynDns Server', icon: '🗄️', make: (): BasePage => new DynDnsServer()},
-                        {key: 'dyndnsclients', label: 'DynDns Clients', icon: '📡', make: (): BasePage => new DynDnsClients()}
-                    ] : []
+                    ...hasPart('ddns') && hasRight('dyndnsserver.read') ? [{key: 'dyndnsserver', label: 'DynDns Server', icon: '🗄️', make: (): BasePage => new DynDnsServer()}] : [],
+                    ...hasPart('ddns') && hasRight('dyndnsclient.read') ? [{key: 'dyndnsclients', label: 'DynDns Clients', icon: '📡', make: (): BasePage => new DynDnsClients()}] : []
                 ]
             }
         ].filter((group) => group.leaves.length > 0);

@@ -13,7 +13,7 @@ import {
     SchemaRoutesResponse,
     StatusCodes
 } from 'flyingfish_schemas';
-import {FlyingFishRouteCheckUserLogin} from '../../Application/Server/FlyingFishRouteCheckUserLogin.js';
+import {FlyingFishACLRouteCheckUser} from '../../ACL/FlyingFishACLRouteCheckUser.js';
 import {NginxTrafficMeter} from '../../inc/Nginx/NginxTrafficMeter.js';
 import {Delete as DeleteHttp} from './Route/Http/Delete.js';
 import {Delete as DeleteStream} from './Route/Stream/Delete.js';
@@ -32,11 +32,12 @@ export class Route extends DefaultRoute {
     public override getExpressRouter(): Router {
         this._get(
             '/json/route/list',
-            FlyingFishRouteCheckUserLogin,
+            FlyingFishACLRouteCheckUser.check,
             async(): Promise<RoutesResponse> => {
                 return List.getRoutes();
             },
             {
+                aclRight: 'route.read',
                 description: 'Read the route list',
                 responseBodySchema: SchemaRoutesResponse
             }
@@ -44,7 +45,7 @@ export class Route extends DefaultRoute {
 
         this._get(
             '/json/route/traffic',
-            FlyingFishRouteCheckUserLogin,
+            FlyingFishACLRouteCheckUser.check,
             async(): Promise<RouteTrafficResponse> => {
                 return {
                     statusCode: StatusCodes.OK,
@@ -52,6 +53,7 @@ export class Route extends DefaultRoute {
                 };
             },
             {
+                aclRight: 'route.read',
                 description: 'Per-domain request rate derived from the nginx access-log stream (live, not persisted)',
                 responseBodySchema: SchemaRouteTrafficResponse
             }
@@ -59,11 +61,12 @@ export class Route extends DefaultRoute {
 
         this._post(
             '/json/route/stream/save',
-            FlyingFishRouteCheckUserLogin,
+            FlyingFishACLRouteCheckUser.check,
             async(_req, _res, data): Promise<DefaultReturn> => {
                 return SaveStream.saveStreamRoute(data.body!);
             },
             {
+                aclRight: 'route.write',
                 description: 'Save a stream route',
                 bodySchema: SchemaRouteStreamSave,
                 responseBodySchema: SchemaDefaultReturn
@@ -72,11 +75,12 @@ export class Route extends DefaultRoute {
 
         this._post(
             '/json/route/stream/delete',
-            FlyingFishRouteCheckUserLogin,
+            FlyingFishACLRouteCheckUser.check,
             async(_req, _res, data): Promise<DefaultReturn> => {
                 return DeleteStream.deleteStreamRoute(data.body!);
             },
             {
+                aclRight: 'route.delete',
                 description: 'Delete a stream route',
                 bodySchema: SchemaRouteStreamDelete,
                 responseBodySchema: SchemaDefaultReturn
@@ -85,11 +89,12 @@ export class Route extends DefaultRoute {
 
         this._post(
             '/json/route/http/save',
-            FlyingFishRouteCheckUserLogin,
+            FlyingFishACLRouteCheckUser.check,
             async(_req, _res, data): Promise<DefaultReturn> => {
                 return SaveHttp.saveHttpRoute(data.body!);
             },
             {
+                aclRight: 'route.write',
                 description: 'Save an HTTP route',
                 bodySchema: SchemaRouteHttpSave,
                 responseBodySchema: SchemaDefaultReturn
@@ -98,11 +103,12 @@ export class Route extends DefaultRoute {
 
         this._post(
             '/json/route/http/delete',
-            FlyingFishRouteCheckUserLogin,
+            FlyingFishACLRouteCheckUser.check,
             async(_req, _res, data): Promise<DefaultReturn> => {
                 return DeleteHttp.deleteHttpRoute(data.body!);
             },
             {
+                aclRight: 'route.delete',
                 description: 'Delete an HTTP route',
                 bodySchema: SchemaRouteHttpDelete,
                 responseBodySchema: SchemaDefaultReturn

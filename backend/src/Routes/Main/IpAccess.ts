@@ -25,7 +25,7 @@ import {
     SchemaIpAccessWhiteSaveRequest,
     SchemaIpAccessWhiteSaveResponse
 } from 'flyingfish_schemas';
-import {FlyingFishRouteCheckUserLogin} from '../../Application/Server/FlyingFishRouteCheckUserLogin.js';
+import {FlyingFishACLRouteCheckUser} from '../../ACL/FlyingFishACLRouteCheckUser.js';
 import {List as ListBlacklistImport} from './IpAccess/Blacklist/Import/List.js';
 import {Save as SaveBlacklistImport} from './IpAccess/Blacklist/Import/Save.js';
 import {Delete as DeleteBlackListOwn} from './IpAccess/Blacklist/Own/Delete.js';
@@ -47,11 +47,12 @@ export class IpAccess extends DefaultRoute {
     public override getExpressRouter(): Router {
         this._get(
             '/json/ipaccess/maintainer/list',
-            FlyingFishRouteCheckUserLogin,
+            FlyingFishACLRouteCheckUser.check,
             async(): Promise<IpAccessMaintainerResponse> => {
                 return ListMantainer.getMaintainerList();
             },
             {
+                aclRight: 'ipaccess.read',
                 description: 'Read the IP blacklist maintainer list',
                 responseBodySchema: SchemaIpAccessMaintainerResponse
             }
@@ -59,11 +60,12 @@ export class IpAccess extends DefaultRoute {
 
         this._get(
             '/json/ipaccess/blacklist/imports',
-            FlyingFishRouteCheckUserLogin,
+            FlyingFishACLRouteCheckUser.check,
             async(): Promise<IpAccessBlackListImportsResponse> => {
                 return ListBlacklistImport.getBlackListImports();
             },
             {
+                aclRight: 'ipaccess.read',
                 description: 'Read the imported blacklist entries',
                 responseBodySchema: SchemaIpAccessBlackListImportsResponse
             }
@@ -71,11 +73,12 @@ export class IpAccess extends DefaultRoute {
 
         this._post(
             '/json/ipaccess/blacklist/import/save',
-            FlyingFishRouteCheckUserLogin,
+            FlyingFishACLRouteCheckUser.check,
             async(_req, _res, data): Promise<IpAccessBlackListImportSaveResponse> => {
                 return SaveBlacklistImport.saveBlackListImport(data.body!);
             },
             {
+                aclRight: 'ipaccess.write',
                 description: 'Save an imported blacklist entry',
                 bodySchema: SchemaIpAccessBlackListImportSaveRequest,
                 responseBodySchema: SchemaIpAccessBlackListImportSaveResponse
@@ -84,11 +87,12 @@ export class IpAccess extends DefaultRoute {
 
         this._get(
             '/json/ipaccess/blacklist/owns',
-            FlyingFishRouteCheckUserLogin,
+            FlyingFishACLRouteCheckUser.check,
             async(): Promise<IpAccessBlackListOwnsResponse> => {
                 return ListBlacklistOwn.getBlackListOwns();
             },
             {
+                aclRight: 'ipaccess.read',
                 description: 'Read the own blacklist entries',
                 responseBodySchema: SchemaIpAccessBlackListOwnsResponse
             }
@@ -96,11 +100,12 @@ export class IpAccess extends DefaultRoute {
 
         this._post(
             '/json/ipaccess/blacklist/own/save',
-            FlyingFishRouteCheckUserLogin,
+            FlyingFishACLRouteCheckUser.check,
             async(_req, _res, data): Promise<IpAccessBlackListOwnSaveResponse> => {
                 return SaveBlacklistOwn.saveBlackListOwn(data.body!);
             },
             {
+                aclRight: 'ipaccess.write',
                 description: 'Save an own blacklist entry',
                 bodySchema: SchemaIpAccessBlackListOwnSaveRequest,
                 responseBodySchema: SchemaIpAccessBlackListOwnSaveResponse
@@ -109,11 +114,12 @@ export class IpAccess extends DefaultRoute {
 
         this._post(
             '/json/ipaccess/blacklist/delete',
-            FlyingFishRouteCheckUserLogin,
+            FlyingFishACLRouteCheckUser.check,
             async(_req, _res, data): Promise<IpAccessBlackDeleteResponse> => {
                 return DeleteBlackListOwn.deleteBlacklist(data.body!);
             },
             {
+                aclRight: 'ipaccess.delete',
                 description: 'Delete a blacklist entry',
                 bodySchema: SchemaIpAccessBlackDeleteRequest,
                 responseBodySchema: SchemaIpAccessBlackDeleteResponse
@@ -122,11 +128,12 @@ export class IpAccess extends DefaultRoute {
 
         this._get(
             '/json/ipaccess/whitelist',
-            FlyingFishRouteCheckUserLogin,
+            FlyingFishACLRouteCheckUser.check,
             async(): Promise<IpAccessWhiteListResponse> => {
                 return ListWhitelist.getWhiteList();
             },
             {
+                aclRight: 'ipaccess.read',
                 description: 'Read the whitelist entries',
                 responseBodySchema: SchemaIpAccessWhiteListResponse
             }
@@ -134,11 +141,12 @@ export class IpAccess extends DefaultRoute {
 
         this._post(
             '/json/ipaccess/whitelist/save',
-            FlyingFishRouteCheckUserLogin,
+            FlyingFishACLRouteCheckUser.check,
             async(_req, _res, data): Promise<IpAccessWhiteSaveResponse> => {
                 return SaveWhitelist.saveWhiteList(data.body!);
             },
             {
+                aclRight: 'ipaccess.write',
                 description: 'Save a whitelist entry',
                 bodySchema: SchemaIpAccessWhiteSaveRequest,
                 responseBodySchema: SchemaIpAccessWhiteSaveResponse
@@ -147,11 +155,12 @@ export class IpAccess extends DefaultRoute {
 
         this._post(
             '/json/ipaccess/whitelist/delete',
-            FlyingFishRouteCheckUserLogin,
+            FlyingFishACLRouteCheckUser.check,
             async(_req, _res, data): Promise<IpAccessWhiteDeleteResponse> => {
                 return DeleteWhitelist.deleteWhitelist(data.body!);
             },
             {
+                aclRight: 'ipaccess.delete',
                 description: 'Delete a whitelist entry',
                 bodySchema: SchemaIpAccessWhiteDeleteRequest,
                 responseBodySchema: SchemaIpAccessWhiteDeleteResponse

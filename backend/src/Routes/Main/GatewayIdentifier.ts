@@ -10,7 +10,7 @@ import {
     SchemaGatewayIdentifierListResponse,
     SchemaGatewayIdentifierSaveResponse
 } from 'flyingfish_schemas';
-import {FlyingFishRouteCheckUserLogin} from '../../Application/Server/FlyingFishRouteCheckUserLogin.js';
+import {FlyingFishACLRouteCheckUser} from '../../ACL/FlyingFishACLRouteCheckUser.js';
 import {Delete} from './GatewayIdentifier/Delete.js';
 import {List} from './GatewayIdentifier/List.js';
 import {Save} from './GatewayIdentifier/Save.js';
@@ -26,11 +26,12 @@ export class GatewayIdentifier extends DefaultRoute {
     public override getExpressRouter(): Router {
         this._get(
             '/json/gatewayidentifier/list',
-            FlyingFishRouteCheckUserLogin,
+            FlyingFishACLRouteCheckUser.check,
             async(): Promise<GatewayIdentifierListResponse> => {
                 return List.getList();
             },
             {
+                aclRight: 'gateway.read',
                 description: 'Read the gateway identifier list',
                 responseBodySchema: SchemaGatewayIdentifierListResponse
             }
@@ -38,11 +39,12 @@ export class GatewayIdentifier extends DefaultRoute {
 
         this._post(
             '/json/gatewayidentifier/save',
-            FlyingFishRouteCheckUserLogin,
+            FlyingFishACLRouteCheckUser.check,
             async(_req, _res, data): Promise<GatewayIdentifierSaveResponse> => {
                 return Save.save(data.body!);
             },
             {
+                aclRight: 'gateway.write',
                 description: 'Save a gateway identifier',
                 bodySchema: SchemaGatewayIdentifierEntry,
                 responseBodySchema: SchemaGatewayIdentifierSaveResponse
@@ -51,11 +53,12 @@ export class GatewayIdentifier extends DefaultRoute {
 
         this._post(
             '/json/gatewayidentifier/delete',
-            FlyingFishRouteCheckUserLogin,
+            FlyingFishACLRouteCheckUser.check,
             async(_req, _res, data): Promise<DefaultReturn> => {
                 return Delete.delete(data.body!);
             },
             {
+                aclRight: 'gateway.delete',
                 description: 'Delete a gateway identifier',
                 bodySchema: SchemaGatewayIdentifierDelete,
                 responseBodySchema: SchemaDefaultReturn

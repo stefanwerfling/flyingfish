@@ -12,7 +12,7 @@ import {
     SystemEffectiveConfigResponse
 } from 'flyingfish_schemas';
 import {FlyingFishRouteCheckServiceOrUserLogin} from '../../Application/Server/FlyingFishRouteCheckServiceOrUserLogin.js';
-import {FlyingFishRouteCheckUserLogin} from '../../Application/Server/FlyingFishRouteCheckUserLogin.js';
+import {FlyingFishACLRouteCheckUser} from '../../ACL/FlyingFishACLRouteCheckUser.js';
 import {NodeTargetResolver} from '../../inc/System/NodeTargetResolver.js';
 
 /**
@@ -28,7 +28,7 @@ export class System extends DefaultRoute {
     public override getExpressRouter(): Router {
         this._get(
             '/json/system/config',
-            FlyingFishRouteCheckUserLogin,
+            FlyingFishACLRouteCheckUser.check,
             async(): Promise<SystemConfigResponse> => {
                 const config = await SystemConfigServiceDB.getInstance().getOrCreate();
 
@@ -42,6 +42,7 @@ export class System extends DefaultRoute {
                 };
             },
             {
+                aclRight: 'system.read',
                 description: 'Read the node system config (operating mode + targets)',
                 responseBodySchema: SchemaSystemConfigResponse
             }
@@ -70,7 +71,7 @@ export class System extends DefaultRoute {
 
         this._post(
             '/json/system/config/save',
-            FlyingFishRouteCheckUserLogin,
+            FlyingFishACLRouteCheckUser.check,
             async(_req, _res, data): Promise<DefaultReturn> => {
                 const body = data.body!;
                 const service = SystemConfigServiceDB.getInstance();
@@ -94,6 +95,7 @@ export class System extends DefaultRoute {
                 return {statusCode: StatusCodes.OK};
             },
             {
+                aclRight: 'system.write',
                 description: 'Save the node system config (operating mode + targets)',
                 bodySchema: SchemaSystemConfigSaveRequest,
                 responseBodySchema: SchemaDefaultReturn

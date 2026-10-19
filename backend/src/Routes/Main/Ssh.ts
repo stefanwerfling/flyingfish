@@ -9,7 +9,7 @@ import {
     StatusCodes
 } from 'flyingfish_schemas';
 import {FlyingFishRouteCheckServiceOrUserLogin} from '../../Application/Server/FlyingFishRouteCheckServiceOrUserLogin.js';
-import {FlyingFishRouteCheckUserLogin} from '../../Application/Server/FlyingFishRouteCheckUserLogin.js';
+import {FlyingFishACLRouteCheckUser} from '../../ACL/FlyingFishACLRouteCheckUser.js';
 import {SshConfigChangeLog} from '../../inc/Ssh/SshConfigChangeLog.js';
 import {List} from './Ssh/List.js';
 
@@ -24,11 +24,12 @@ export class Ssh extends DefaultRoute {
     public override getExpressRouter(): Router {
         this._get(
             '/json/ssh/list',
-            FlyingFishRouteCheckUserLogin,
+            FlyingFishACLRouteCheckUser.check,
             async(): Promise<SshPortListResponse> => {
                 return List.getList();
             },
             {
+                aclRight: 'ssh.read',
                 description: 'Read the SSH port list',
                 responseBodySchema: SchemaSshPortListResponse
             }

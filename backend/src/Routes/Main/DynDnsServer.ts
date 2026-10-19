@@ -9,7 +9,7 @@ import {
     SchemaDynDnsServerListResponse,
     SchemaDynDnsServerNotInDomainResponse
 } from 'flyingfish_schemas';
-import {FlyingFishRouteCheckUserLogin} from '../../Application/Server/FlyingFishRouteCheckUserLogin.js';
+import {FlyingFishACLRouteCheckUser} from '../../ACL/FlyingFishACLRouteCheckUser.js';
 import {Delete} from './DynDnsServer/Delete.js';
 import {DomainList} from './DynDnsServer/DomainList.js';
 import {List} from './DynDnsServer/List.js';
@@ -26,11 +26,12 @@ export class DynDnsServer extends DefaultRoute {
     public override getExpressRouter(): Router {
         this._get(
             '/json/dyndnsserver/list',
-            FlyingFishRouteCheckUserLogin,
+            FlyingFishACLRouteCheckUser.check,
             async(): Promise<DynDnsServerListResponse> => {
                 return List.getList();
             },
             {
+                aclRight: 'dyndnsserver.read',
                 description: 'Read the DynDNS server list',
                 responseBodySchema: SchemaDynDnsServerListResponse
             }
@@ -51,11 +52,12 @@ export class DynDnsServer extends DefaultRoute {
 
         this._post(
             '/json/dyndnsserver/save',
-            FlyingFishRouteCheckUserLogin,
+            FlyingFishACLRouteCheckUser.check,
             async(_req, _res, data): Promise<DefaultReturn> => {
                 return Save.saveUser(data.body!);
             },
             {
+                aclRight: 'dyndnsserver.write',
                 description: 'Save a DynDNS server',
                 bodySchema: SchemaDynDnsServerData,
                 responseBodySchema: SchemaDefaultReturn
@@ -64,11 +66,12 @@ export class DynDnsServer extends DefaultRoute {
 
         this._post(
             '/json/dyndnsserver/delete',
-            FlyingFishRouteCheckUserLogin,
+            FlyingFishACLRouteCheckUser.check,
             async(_req, _res, data): Promise<DefaultReturn> => {
                 return Delete.deleteUser(data.body!);
             },
             {
+                aclRight: 'dyndnsserver.delete',
                 description: 'Delete a DynDNS server',
                 bodySchema: SchemaDynDnsServerData,
                 responseBodySchema: SchemaDefaultReturn

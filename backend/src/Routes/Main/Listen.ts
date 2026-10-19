@@ -8,7 +8,7 @@ import {
     SchemaListenDelete,
     SchemaListenResponse
 } from 'flyingfish_schemas';
-import {FlyingFishRouteCheckUserLogin} from '../../Application/Server/FlyingFishRouteCheckUserLogin.js';
+import {FlyingFishACLRouteCheckUser} from '../../ACL/FlyingFishACLRouteCheckUser.js';
 import {Delete} from './Listen/Delete.js';
 import {List} from './Listen/List.js';
 import {Save} from './Listen/Save.js';
@@ -24,11 +24,12 @@ export class Listen extends DefaultRoute {
     public override getExpressRouter(): Router {
         this._get(
             '/json/listen/list',
-            FlyingFishRouteCheckUserLogin,
+            FlyingFishACLRouteCheckUser.check,
             async(): Promise<ListenResponse> => {
                 return List.getListens();
             },
             {
+                aclRight: 'listen.read',
                 description: 'Read the listen list',
                 responseBodySchema: SchemaListenResponse
             }
@@ -36,11 +37,12 @@ export class Listen extends DefaultRoute {
 
         this._post(
             '/json/listen/save',
-            FlyingFishRouteCheckUserLogin,
+            FlyingFishACLRouteCheckUser.check,
             async(_req, _res, data): Promise<DefaultReturn> => {
                 return Save.saveListen(data.body!);
             },
             {
+                aclRight: 'listen.write',
                 description: 'Save a listen',
                 bodySchema: SchemaListenData,
                 responseBodySchema: SchemaDefaultReturn
@@ -49,11 +51,12 @@ export class Listen extends DefaultRoute {
 
         this._post(
             '/json/listen/delete',
-            FlyingFishRouteCheckUserLogin,
+            FlyingFishACLRouteCheckUser.check,
             async(_req, _res, data): Promise<DefaultReturn> => {
                 return Delete.deleteListen(data.body!);
             },
             {
+                aclRight: 'listen.delete',
                 description: 'Delete a listen',
                 bodySchema: SchemaListenDelete,
                 responseBodySchema: SchemaDefaultReturn

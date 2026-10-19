@@ -2,7 +2,7 @@ import {Router} from 'express';
 import {PkiCaTreeResponse, SchemaPkiCaTreeResponse, StatusCodes} from 'flyingfish_schemas';
 import {DefaultRoute} from '@stefanwerfling/figtree';
 import {CaCertificateDB} from 'flyingfish_core';
-import {FlyingFishRouteCheckUserLogin} from '../../Application/Server/FlyingFishRouteCheckUserLogin.js';
+import {FlyingFishACLRouteCheckUser} from '../../ACL/FlyingFishACLRouteCheckUser.js';
 
 /**
  * Pki
@@ -21,7 +21,7 @@ export class Pki extends DefaultRoute {
     public override getExpressRouter(): Router {
         this._get(
             '/json/pki/tree',
-            FlyingFishRouteCheckUserLogin,
+            FlyingFishACLRouteCheckUser.check,
             async(): Promise<PkiCaTreeResponse> => {
                 const rows = await CaCertificateDB.find();
 
@@ -40,6 +40,7 @@ export class Pki extends DefaultRoute {
                 return {statusCode: StatusCodes.OK, list: list};
             },
             {
+                aclRight: 'pki.read',
                 description: 'Read the PKI CA tree (public fields only)',
                 responseBodySchema: SchemaPkiCaTreeResponse
             }

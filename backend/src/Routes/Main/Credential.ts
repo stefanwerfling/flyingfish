@@ -13,7 +13,7 @@ import {
     SchemaCredentialUsersResponse,
     SchemaDefaultReturn
 } from 'flyingfish_schemas';
-import {FlyingFishRouteCheckUserLogin} from '../../Application/Server/FlyingFishRouteCheckUserLogin.js';
+import {FlyingFishACLRouteCheckUser} from '../../ACL/FlyingFishACLRouteCheckUser.js';
 import {List} from './Credential/List.js';
 import {Provider} from './Credential/Provider.js';
 import {Save} from './Credential/Save.js';
@@ -31,11 +31,12 @@ export class Credential extends DefaultRoute {
     public override getExpressRouter(): Router {
         this._get(
             '/json/credential/provider/list',
-            FlyingFishRouteCheckUserLogin,
+            FlyingFishACLRouteCheckUser.check,
             async(): Promise<CredentialProviderResponse> => {
                 return Provider.getProviders();
             },
             {
+                aclRight: 'credential.read',
                 description: 'Read the credential provider list',
                 responseBodySchema: SchemaCredentialProviderResponse
             }
@@ -43,11 +44,12 @@ export class Credential extends DefaultRoute {
 
         this._get(
             '/json/credential/list',
-            FlyingFishRouteCheckUserLogin,
+            FlyingFishACLRouteCheckUser.check,
             async(): Promise<CredentialResponse> => {
                 return List.getCredentials();
             },
             {
+                aclRight: 'credential.read',
                 description: 'Read the credential list',
                 responseBodySchema: SchemaCredentialResponse
             }
@@ -55,11 +57,12 @@ export class Credential extends DefaultRoute {
 
         this._post(
             '/json/credential/save',
-            FlyingFishRouteCheckUserLogin,
+            FlyingFishACLRouteCheckUser.check,
             async(_req, _res, data): Promise<DefaultReturn> => {
                 return Save.saveCredential(data.body!);
             },
             {
+                aclRight: 'credential.write',
                 description: 'Save a credential',
                 bodySchema: SchemaCredential,
                 responseBodySchema: SchemaDefaultReturn
@@ -68,11 +71,12 @@ export class Credential extends DefaultRoute {
 
         this._post(
             '/json/credential/user/list',
-            FlyingFishRouteCheckUserLogin,
+            FlyingFishACLRouteCheckUser.check,
             async(_req, _res, data): Promise<CredentialUsersResponse> => {
                 return UserList.getUsers(data.body!);
             },
             {
+                aclRight: 'credential.read',
                 description: 'Read the credential user list',
                 bodySchema: SchemaCredentialUsersRequest,
                 responseBodySchema: SchemaCredentialUsersResponse
@@ -81,11 +85,12 @@ export class Credential extends DefaultRoute {
 
         this._post(
             '/json/credential/user/save',
-            FlyingFishRouteCheckUserLogin,
+            FlyingFishACLRouteCheckUser.check,
             async(_req, _res, data): Promise<DefaultReturn> => {
                 return UserSave.saveUser(data.body!);
             },
             {
+                aclRight: 'credential.write',
                 description: 'Save a credential user',
                 bodySchema: SchemaCredentialUser,
                 responseBodySchema: SchemaDefaultReturn

@@ -12,7 +12,7 @@ import {
     UpnpNatOpenPortResponse,
     UpnpNatResponse
 } from 'flyingfish_schemas';
-import {FlyingFishRouteCheckUserLogin} from '../../Application/Server/FlyingFishRouteCheckUserLogin.js';
+import {FlyingFishACLRouteCheckUser} from '../../ACL/FlyingFishACLRouteCheckUser.js';
 import {Delete} from './UpnpNat/Delete.js';
 import {Gateway} from './UpnpNat/Gateway.js';
 import {List} from './UpnpNat/List.js';
@@ -30,11 +30,12 @@ export class UpnpNat extends DefaultRoute {
     public override getExpressRouter(): Router {
         this._get(
             '/json/upnpnat/openportlist',
-            FlyingFishRouteCheckUserLogin,
+            FlyingFishACLRouteCheckUser.check,
             async(): Promise<UpnpNatOpenPortResponse> => {
                 return OpenPort.getOpenPortList();
             },
             {
+                aclRight: 'upnpnat.read',
                 description: 'Read the open port list',
                 responseBodySchema: SchemaUpnpNatOpenPortResponse
             }
@@ -42,11 +43,12 @@ export class UpnpNat extends DefaultRoute {
 
         this._get(
             '/json/upnpnat/list',
-            FlyingFishRouteCheckUserLogin,
+            FlyingFishACLRouteCheckUser.check,
             async(): Promise<UpnpNatResponse> => {
                 return List.getList();
             },
             {
+                aclRight: 'upnpnat.read',
                 description: 'Read the UPnP NAT list',
                 responseBodySchema: SchemaUpnpNatResponse
             }
@@ -54,11 +56,12 @@ export class UpnpNat extends DefaultRoute {
 
         this._get(
             '/json/upnpnat/current_gateway_info',
-            FlyingFishRouteCheckUserLogin,
+            FlyingFishACLRouteCheckUser.check,
             async(): Promise<UpnpNatCurrentGatwayInfoResponse> => {
                 return Gateway.getCurrentGatewayInfo();
             },
             {
+                aclRight: 'upnpnat.read',
                 description: 'Read the current gateway info',
                 responseBodySchema: SchemaUpnpNatCurrentGatwayInfoResponse
             }
@@ -66,11 +69,12 @@ export class UpnpNat extends DefaultRoute {
 
         this._post(
             '/json/upnpnat/save',
-            FlyingFishRouteCheckUserLogin,
+            FlyingFishACLRouteCheckUser.check,
             async(_req, _res, data): Promise<DefaultReturn> => {
                 return Save.save(data.body!);
             },
             {
+                aclRight: 'upnpnat.write',
                 description: 'Save a UPnP NAT mapping',
                 bodySchema: SchemaUpnpNatSaveRequest,
                 responseBodySchema: SchemaDefaultReturn
@@ -79,11 +83,12 @@ export class UpnpNat extends DefaultRoute {
 
         this._post(
             '/json/upnpnat/delete',
-            FlyingFishRouteCheckUserLogin,
+            FlyingFishACLRouteCheckUser.check,
             async(_req, _res, data): Promise<DefaultReturn> => {
                 return Delete.delete(data.body!);
             },
             {
+                aclRight: 'upnpnat.delete',
                 description: 'Delete a UPnP NAT mapping',
                 bodySchema: SchemaUpnpNatDeleteRequest,
                 responseBodySchema: SchemaDefaultReturn
