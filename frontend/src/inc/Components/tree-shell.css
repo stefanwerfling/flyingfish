@@ -39,6 +39,14 @@ body.ffx-full .content-wrapper .col-12 { padding: 0 !important; }
 
 /* ---- tree sidebar ---- */
 .ffx-tree { background: var(--nav-bg); color: var(--nav-ink); padding: 8px 0 20px; overflow-y: auto; }
+/* Thin scrollbar in the dark nav palette (replaces the chunky default) — a slim
+   guide-coloured thumb inset against the nav background, brightening on hover.
+   Applied to .ffx-treebox, the element that actually scrolls (see ClusterNav). */
+.ffx-treebox { scrollbar-width: thin; scrollbar-color: var(--nav-guide) transparent; }
+.ffx-treebox::-webkit-scrollbar { width: 9px; }
+.ffx-treebox::-webkit-scrollbar-track { background: transparent; }
+.ffx-treebox::-webkit-scrollbar-thumb { background: var(--nav-guide); border-radius: 6px; border: 2px solid var(--nav-bg); }
+.ffx-treebox::-webkit-scrollbar-thumb:hover { background: var(--nav-faint); }
 .ffx-tree .ffx-viewsel { display: flex; align-items: center; gap: 6px; margin: 6px 12px 8px; padding: 6px 10px; background: var(--nav-bg2); border-radius: 7px; font-size: 12px; }
 .ffx-tree .ffx-viewsel .ch { margin-left: auto; color: var(--nav-faint); }
 .ffx-row { display: flex; align-items: center; gap: 7px; padding: 5px 8px; border-radius: 6px; color: var(--nav-ink); font-size: 13.5px; cursor: pointer; }
