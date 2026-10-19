@@ -72,7 +72,11 @@ export const buildSshCapabilityManifest = (instanceId: string): CapabilityManife
                 health: {
                     endpoint: '/health',
                     interval: 30
-                }
+                },
+                permissions: [
+                    {key: 'ssh.read', label: 'View SSH ports'},
+                    {key: 'ssh.write', label: 'Create / edit SSH ports'}
+                ]
             }
         ]
     };

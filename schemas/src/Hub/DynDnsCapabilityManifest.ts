@@ -94,7 +94,12 @@ export const buildDynDnsCapabilityManifest = (instanceId: string): CapabilityMan
                 health: {
                     endpoint: '/health',
                     interval: 30
-                }
+                },
+                permissions: [
+                    {key: 'dyndnsserver.read', label: 'View DynDNS server users'},
+                    {key: 'dyndnsserver.write', label: 'Create / edit DynDNS server users'},
+                    {key: 'dyndnsserver.delete', label: 'Delete DynDNS server users'}
+                ]
             }
         ]
     };

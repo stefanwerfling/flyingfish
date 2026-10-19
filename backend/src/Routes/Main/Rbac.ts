@@ -1,8 +1,10 @@
 import {
     RightRbac,
     DefaultReturn,
+    RbacCatalogResponse,
     RbacOverviewResponse,
     SchemaDefaultReturn,
+    SchemaRbacCatalogResponse,
     SchemaRbacAssignmentEntry,
     SchemaRbacGroupEntry,
     SchemaRbacIdRequest,
@@ -33,6 +35,7 @@ import {
 
 import {FlyingFishACLRouteCheckUser} from '../../ACL/FlyingFishACLRouteCheckUser.js';
 import {ClusterTombstoneRecorder} from '../../Application/Hub/ClusterTombstoneRecorder.js';
+import {HubRegistryService} from '../../Application/Hub/HubRegistryService.js';
 
 /**
  * Rbac — the RBAC management API (epic 9.5.13, slice 4): CRUD over groups, roles,
@@ -77,6 +80,45 @@ export class Rbac extends DefaultRoute {
                 aclRight: RightRbac.rbac_manage,
                 description: 'Read the whole RBAC model for management',
                 responseBodySchema: SchemaRbacOverviewResponse
+            }
+        );
+
+        // The grantable-permission catalog, aggregated from every REGISTERED part's
+        // self-declared capability permissions (epic 9.5.13). No central hardcoding: a
+        // module — including a third-party one — becomes grantable purely by registering a
+        // manifest that declares its permissions. The admin UI binds these to roles.
+        this._get(
+            '/json/rbac/catalog',
+            FlyingFishACLRouteCheckUser.check,
+            async(): Promise<RbacCatalogResponse> => {
+                const seen = new Set<string>();
+                const permissions: RbacCatalogResponse['permissions'] = [];
+
+                for (const part of HubRegistryService.getInstance().getRegistry().list()) {
+                    for (const capability of part.manifest.capabilities) {
+                        for (const permission of capability.permissions ?? []) {
+                            if (seen.has(permission.key)) {
+                                continue;
+                            }
+
+                            seen.add(permission.key);
+                            permissions.push({
+                                key: permission.key,
+                                label: permission.label,
+                                module: capability.key,
+                                part_id: part.manifest.part.id,
+                                part_name: part.manifest.part.name
+                            });
+                        }
+                    }
+                }
+
+                return {statusCode: StatusCodes.OK, permissions: permissions};
+            },
+            {
+                aclRight: RightRbac.rbac_manage,
+                description: 'Read the registry-derived grantable permission catalog',
+                responseBodySchema: SchemaRbacCatalogResponse
             }
         );
 

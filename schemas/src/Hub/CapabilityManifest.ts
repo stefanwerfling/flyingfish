@@ -124,6 +124,24 @@ export const SchemaCapabilityHealth = Vts.object({
 });
 
 /**
+ * A permission a capability defines, for RBAC (epic 9.5.13). A module (first- or
+ * third-party) declares its OWN rights here — the key is the permission string used both
+ * as the route guard (`aclRight`) and the sidebar gate, following the `<module>.<action>`
+ * convention (e.g. `listen.read`); the label is shown in the RBAC admin UI. The Hub
+ * aggregates these across every registered part to build the grantable catalog, so no
+ * right is hardcoded centrally and a new module becomes grantable just by registering.
+ */
+export const SchemaCapabilityPermission = Vts.object({
+    key: Vts.string(),
+    label: Vts.string()
+});
+
+/**
+ * CapabilityPermission
+ */
+export type CapabilityPermission = ExtractSchemaResultType<typeof SchemaCapabilityPermission>;
+
+/**
  * A single capability a part provides.
  */
 export const SchemaCapability = Vts.object({
@@ -135,7 +153,9 @@ export const SchemaCapability = Vts.object({
     ui: Vts.optional(SchemaCapabilityUi),
     events: Vts.optional(Vts.array(Vts.string())),
     dbEntities: Vts.optional(Vts.array(Vts.string())),
-    health: Vts.optional(SchemaCapabilityHealth)
+    health: Vts.optional(SchemaCapabilityHealth),
+    // RBAC permissions this capability defines (self-declared by the module).
+    permissions: Vts.optional(Vts.array(SchemaCapabilityPermission))
 });
 
 /**

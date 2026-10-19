@@ -75,7 +75,14 @@ export const buildDnsCapabilityManifest = (instanceId: string): CapabilityManife
                 health: {
                     endpoint: '/health',
                     interval: 30
-                }
+                },
+                permissions: [
+                    {key: 'domain.read', label: 'View domains'},
+                    {key: 'domain.create', label: 'Create domains'},
+                    {key: 'domain.write', label: 'Edit domains / records'},
+                    {key: 'domain.delete', label: 'Delete domains'},
+                    {key: 'domain.permissions.manage', label: 'Manage a domain\'s permissions'}
+                ]
             }
         ]
     };

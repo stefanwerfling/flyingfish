@@ -394,7 +394,11 @@ export {
     SchemaRbacMembershipIdRequest,
     RbacMembershipIdRequest,
     SchemaRbacOverviewResponse,
-    RbacOverviewResponse
+    RbacOverviewResponse,
+    SchemaRbacCatalogPermission,
+    RbacCatalogPermission,
+    SchemaRbacCatalogResponse,
+    RbacCatalogResponse
 } from './Backend/Routes/Rbac.js';
 
 export {
@@ -582,6 +586,8 @@ export {
     SchemaCapabilityUi,
     SchemaCapabilityConfig,
     SchemaCapabilityHealth,
+    SchemaCapabilityPermission,
+    CapabilityPermission,
     SchemaCapability,
     Capability,
     SchemaCapabilityManifest,

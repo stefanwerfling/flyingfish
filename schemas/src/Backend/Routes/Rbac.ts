@@ -143,3 +143,35 @@ export const SchemaRbacOverviewResponse = SchemaDefaultReturn.extend({
  * RbacOverviewResponse
  */
 export type RbacOverviewResponse = ExtractSchemaResultType<typeof SchemaRbacOverviewResponse>;
+
+/**
+ * One grantable permission in the registry-derived catalog: its key + human label, and
+ * the module (capability) and part that declared it (for grouping in the admin UI).
+ */
+export const SchemaRbacCatalogPermission = Vts.object({
+    key: Vts.string(),
+    label: Vts.string(),
+    module: Vts.string(),
+    part_id: Vts.string(),
+    part_name: Vts.string()
+});
+
+/**
+ * RbacCatalogPermission
+ */
+export type RbacCatalogPermission = ExtractSchemaResultType<typeof SchemaRbacCatalogPermission>;
+
+/**
+ * The grantable-permission catalog, aggregated from every registered part's self-declared
+ * capability permissions (epic 9.5.13). No central hardcoding: a module — including a
+ * third-party one — becomes grantable purely by registering a manifest that declares its
+ * permissions. Consumed by the RBAC admin UI to pick which permissions a role grants.
+ */
+export const SchemaRbacCatalogResponse = SchemaDefaultReturn.extend({
+    permissions: Vts.array(SchemaRbacCatalogPermission)
+});
+
+/**
+ * RbacCatalogResponse
+ */
+export type RbacCatalogResponse = ExtractSchemaResultType<typeof SchemaRbacCatalogResponse>;

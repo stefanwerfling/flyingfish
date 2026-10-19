@@ -79,7 +79,12 @@ export const buildNginxCapabilityManifest = (instanceId: string): CapabilityMani
                 health: {
                     endpoint: '/health',
                     interval: 30
-                }
+                },
+                permissions: [
+                    {key: 'listen.read', label: 'View listen ports'},
+                    {key: 'listen.write', label: 'Create / edit listen ports'},
+                    {key: 'listen.delete', label: 'Delete listen ports'}
+                ]
             },
             {
                 key: 'nginx-routing',
@@ -141,7 +146,12 @@ export const buildNginxCapabilityManifest = (instanceId: string): CapabilityMani
                 health: {
                     endpoint: '/health',
                     interval: 30
-                }
+                },
+                permissions: [
+                    {key: 'route.read', label: 'View reverse-proxy routes'},
+                    {key: 'route.write', label: 'Create / edit routes'},
+                    {key: 'route.delete', label: 'Delete routes'}
+                ]
             }
         ]
     };

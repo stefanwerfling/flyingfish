@@ -27,7 +27,12 @@ export const buildHostagentCapabilityManifest = (instanceId: string): Capability
                 health: {
                     endpoint: '/health',
                     interval: 60
-                }
+                },
+                permissions: [
+                    {key: 'router.read', label: 'View router / interfaces'},
+                    {key: 'network.write', label: 'Edit network interfaces'},
+                    {key: 'dhcp.write', label: 'Edit the LAN DHCP server'}
+                ]
             },
             {
                 key: 'router-netfilter',
@@ -36,7 +41,10 @@ export const buildHostagentCapabilityManifest = (instanceId: string): Capability
                 health: {
                     endpoint: '/health',
                     interval: 60
-                }
+                },
+                permissions: [
+                    {key: 'nat.write', label: 'Edit NAT / port forwarding'}
+                ]
             }
         ]
     };

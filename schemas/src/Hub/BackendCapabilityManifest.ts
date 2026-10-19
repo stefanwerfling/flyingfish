@@ -110,7 +110,12 @@ export const buildBackendCapabilityManifest = (instanceId: string): CapabilityMa
                 health: {
                     endpoint: '/health',
                     interval: 30
-                }
+                },
+                permissions: [
+                    {key: 'credential.read', label: 'View credentials'},
+                    {key: 'credential.write', label: 'Create / edit credentials'},
+                    {key: 'credential.delete', label: 'Delete credentials'}
+                ]
             },
             {
                 key: 'settings',
@@ -156,7 +161,11 @@ export const buildBackendCapabilityManifest = (instanceId: string): CapabilityMa
                 health: {
                     endpoint: '/health',
                     interval: 30
-                }
+                },
+                permissions: [
+                    {key: 'settings.read', label: 'View settings'},
+                    {key: 'settings.write', label: 'Edit settings'}
+                ]
             },
             {
                 key: 'users',
@@ -209,7 +218,114 @@ export const buildBackendCapabilityManifest = (instanceId: string): CapabilityMa
                 health: {
                     endpoint: '/health',
                     interval: 30
-                }
+                },
+                permissions: [
+                    {key: 'user.read', label: 'View users'},
+                    {key: 'user.manage', label: 'Create / edit / delete users'}
+                ]
+            },
+            // RBAC-only capabilities: these backend-owned features declare their rights for
+            // the permission catalog but carry no api/ui block here (served by existing
+            // backend controllers). A third-party module declares its own the same way.
+            {
+                key: 'ipaccess',
+                version: '1.0.0',
+                dependsOn: [],
+                permissions: [
+                    {key: 'ipaccess.read', label: 'View IP access lists'},
+                    {key: 'ipaccess.write', label: 'Edit IP access lists'},
+                    {key: 'ipaccess.delete', label: 'Delete IP access entries'}
+                ]
+            },
+            {
+                key: 'ssl',
+                version: '1.0.0',
+                dependsOn: [],
+                permissions: [
+                    {key: 'ssl.read', label: 'View certificates'},
+                    {key: 'ssl.write', label: 'Request / manage certificates'}
+                ]
+            },
+            {
+                key: 'plugin',
+                version: '1.0.0',
+                dependsOn: [],
+                permissions: [
+                    {key: 'plugin.read', label: 'View plugins'},
+                    {key: 'plugin.write', label: 'Configure / enable plugins'}
+                ]
+            },
+            {
+                key: 'dyndnsclient',
+                version: '1.0.0',
+                dependsOn: [],
+                permissions: [
+                    {key: 'dyndnsclient.read', label: 'View DynDNS clients'},
+                    {key: 'dyndnsclient.write', label: 'Create / edit DynDNS clients'},
+                    {key: 'dyndnsclient.delete', label: 'Delete DynDNS clients'}
+                ]
+            },
+            {
+                key: 'upnpnat',
+                version: '1.0.0',
+                dependsOn: [],
+                permissions: [
+                    {key: 'upnpnat.read', label: 'View UPnP mappings'},
+                    {key: 'upnpnat.write', label: 'Create / edit UPnP mappings'},
+                    {key: 'upnpnat.delete', label: 'Delete UPnP mappings'}
+                ]
+            },
+            {
+                key: 'gateway',
+                version: '1.0.0',
+                dependsOn: [],
+                permissions: [
+                    {key: 'gateway.read', label: 'View gateway identifiers'},
+                    {key: 'gateway.write', label: 'Create / edit gateway identifiers'},
+                    {key: 'gateway.delete', label: 'Delete gateway identifiers'}
+                ]
+            },
+            {
+                key: 'system',
+                version: '1.0.0',
+                dependsOn: [],
+                permissions: [
+                    {key: 'system.read', label: 'View node system config'},
+                    {key: 'system.write', label: 'Edit node system config / mode'}
+                ]
+            },
+            {
+                key: 'registry-view',
+                version: '1.0.0',
+                dependsOn: [],
+                permissions: [
+                    {key: 'registry.read', label: 'View the node registry'}
+                ]
+            },
+            {
+                key: 'logs',
+                version: '1.0.0',
+                dependsOn: [],
+                permissions: [
+                    {key: 'logs.read', label: 'View logs'}
+                ]
+            },
+            {
+                key: 'cluster-management',
+                version: '1.0.0',
+                dependsOn: [],
+                permissions: [
+                    {key: 'cluster.read', label: 'View the cluster'},
+                    {key: 'cluster.manage', label: 'Manage the cluster (nodes, groups, mesh)'}
+                ]
+            },
+            {
+                key: 'rbac',
+                version: '1.0.0',
+                dependsOn: [],
+                permissions: [
+                    {key: 'rbac.manage', label: 'Manage roles, groups and permissions'}
+                ]
             }
         ]
     };

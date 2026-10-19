@@ -119,7 +119,10 @@ export const buildPkiCapabilityManifest = (instanceId: string): CapabilityManife
                 health: {
                     endpoint: '/health',
                     interval: 30
-                }
+                },
+                permissions: [
+                    {key: 'pki.read', label: 'View the PKI / CA'}
+                ]
             }
         ]
     };
