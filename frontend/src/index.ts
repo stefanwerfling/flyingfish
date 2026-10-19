@@ -3,7 +3,7 @@ import {ClusterNode} from 'flyingfish_schemas';
 import {Login as LoginAPI} from './inc/Api/Login.js';
 import {Registry as RegistryAPI} from './inc/Api/Registry.js';
 import {User as UserAPI} from './inc/Api/User.js';
-import {ClusterNav, NavModel} from './inc/Components/ClusterNav.js';
+import {ClusterNav, NavGroup, NavModel, NavTab} from './inc/Components/ClusterNav.js';
 import {Lang} from './inc/Lang.js';
 import {BasePage} from './inc/Pages/BasePage.js';
 import {ClusterView} from './inc/Pages/ClusterView.js';
@@ -25,6 +25,7 @@ import {Pki as PkiPage} from './inc/Pages/Pki.js';
 import {Registry as RegistryPage} from './inc/Pages/Registry.js';
 import {NodeCluster} from './inc/Pages/NodeCluster.js';
 import {SystemMode, getNodeMode, loadNodeConfig} from './inc/Pages/SystemMode.js';
+import {hasPart, loadRegisteredParts} from './inc/Utils/RegisteredParts.js';
 import {Users as UsersPage} from './inc/Pages/Users.js';
 import {UtilAvatarGenerator} from './inc/Utils/UtilAvatarGenerator.js';
 import {UtilColor} from './inc/Utils/UtilColor.js';
@@ -141,6 +142,12 @@ import {UtilRedirect} from './inc/Utils/UtilRedirect.js';
         // falls back to localStorage if the backend endpoint isn't available yet
         await loadNodeConfig();
 
+        // Load this node's registered parts once (couples the sidebar to the Registry):
+        // a category is only offered when the part that implements it is present, so a
+        // module the admin has not deployed is never shown. Falls back to showing
+        // everything if the registry can't be read.
+        await loadRegisteredParts();
+
         // Cluster node roster (9.5.12, Proxmox-style): the real federated node list from
         // the converged gossip aggregate, so the tree reflects live membership. `selfNodeUid`
         // marks which entry is THIS node. On a solo node — or before the local clusterserver
@@ -158,6 +165,69 @@ import {UtilRedirect} from './inc/Utils/UtilRedirect.js';
 
         const selfEntry = selfNodeUid === null ? undefined : roster.find((n) => n.nodeUid === selfNodeUid);
 
+        // Datacenter tabs gated by part presence: the cluster-plane tabs need the `cluster`
+        // part, PKI needs the `pki` part. Summary + Users & RBAC are backend-native and
+        // always shown.
+        const dcTabs: NavTab[] = [
+            {key: 'overview', label: 'Summary', icon: '📊', group: 'status', make: (): BasePage => new ClusterView('overview')},
+            ...hasPart('cluster') ? [
+                {key: 'nodes', label: 'Nodes', icon: '🖥️', group: 'cluster', make: (): BasePage => new ClusterView('nodes')},
+                {key: 'groups', label: 'Groups', icon: '🗂️', group: 'cluster', make: (): BasePage => new ClusterView('groups')},
+                {key: 'enrollment', label: 'Add a node', icon: '➕', group: 'cluster', make: (): BasePage => new ClusterView('enrollment')},
+                {key: 'topology', label: 'Topology', icon: '🕸️', group: 'cluster', make: (): BasePage => new ClusterView('topology')},
+                {key: 'tunnels', label: 'Tunnels', icon: '🚇', group: 'cluster', make: (): BasePage => new ClusterView('tunnels')}
+            ] : [],
+            {key: 'users', label: 'Users & RBAC', icon: '👥', group: 'access', make: (): BasePage => new UsersPage()},
+            ...hasPart('pki') ? [{key: 'pki', label: 'PKI (CA)', icon: '🔐', group: 'access', make: (): BasePage => new PkiPage()}] : []
+        ];
+
+        // Node categories gated by the part that implements them (coupled to the Registry):
+        // Reverse Proxy → nginx, Router → hostagent, DNS → dns/ddns, the Cluster page →
+        // cluster. System stays (backend-native; holds the Registry/Logs views, so the admin
+        // can always inspect what is deployed). Categories with no remaining leaves drop out.
+        const localGroups: NavGroup[] = [
+            {
+                key: 'system', label: 'System', icon: '⚙️', leaves: [
+                    {key: 'mode', label: 'Mode', icon: '🎛️', make: (): BasePage => new SystemMode()},
+                    {key: 'gateway', label: 'Gateway', icon: '🌐', make: (): BasePage => new GatewayPage()},
+                    ...hasPart('cluster') ? [{key: 'cluster', label: 'Cluster', icon: '🔗', make: (): BasePage => new NodeCluster()}] : [],
+                    {key: 'registry', label: 'Registry', icon: '🧩', make: (): BasePage => new RegistryPage()},
+                    {key: 'plugins', label: 'Plugins', icon: '🔌', make: (): BasePage => new PluginsPage()},
+                    {key: 'logs', label: 'Logs', icon: '📜', make: (): BasePage => new LogPage()}
+                ]
+            },
+            {
+                // In router mode the Router page manages the host NICs (roles/addressing/NAT);
+                // in attach mode it renders a read-only interface view with the firewall /
+                // port-forwarding panel still editable. UpnpNat is a router-mode-only feature.
+                // Both need the hostagent part (network devices).
+                key: 'router', label: 'Router', icon: '🧭', leaves: [
+                    ...hasPart('hostagent') ? [{key: 'router', label: 'Router', icon: '🧭', make: (): BasePage => new RouterPage()}] : [],
+                    ...hasPart('hostagent') && getNodeMode() === 'router'
+                        ? [{key: 'upnpnat', label: 'UpnpNat', icon: '🗺️', make: (): BasePage => new UpnpNatPage()}]
+                        : []
+                ]
+            },
+            {
+                key: 'proxy', label: 'Reverse Proxy', icon: '🔀', leaves: hasPart('nginx') ? [
+                    {key: 'routes', label: 'Routes', icon: '🧵', make: (): BasePage => new RoutesPage()},
+                    {key: 'listens', label: 'Listens', icon: '🚪', make: (): BasePage => new ListensPage()},
+                    {key: 'credential', label: 'Credentials', icon: '📓', make: (): BasePage => new CredentialPage()},
+                    {key: 'ipaccess', label: 'IP Access', icon: '🔒', make: (): BasePage => new IpAccess()},
+                    {key: 'settings', label: 'Settings', icon: '⚙️', make: (): BasePage => new SettingsPage()}
+                ] : []
+            },
+            {
+                key: 'dns', label: 'DNS', icon: '🌐', leaves: [
+                    ...hasPart('dns') ? [{key: 'domains', label: 'Domains', icon: '🏷️', make: (): BasePage => new DomainsPage()}] : [],
+                    ...hasPart('ddns') ? [
+                        {key: 'dyndnsserver', label: 'DynDns Server', icon: '🗄️', make: (): BasePage => new DynDnsServer()},
+                        {key: 'dyndnsclients', label: 'DynDns Clients', icon: '📡', make: (): BasePage => new DynDnsClients()}
+                    ] : []
+                ]
+            }
+        ].filter((group) => group.leaves.length > 0);
+
         const navModel: NavModel = {
             datacenter: {
                 id: 'dc',
@@ -169,16 +239,7 @@ import {UtilRedirect} from './inc/Utils/UtilRedirect.js';
                 // Only cluster-wide concerns: membership, enrollment, mesh, access control
                 // and the shared trust anchor. Everything that configures a FlyingFish
                 // instance (nginx, DNS, listeners, router, settings) lives on the node.
-                tabs: [
-                    {key: 'overview', label: 'Summary', icon: '📊', group: 'status', make: (): BasePage => new ClusterView('overview')},
-                    {key: 'nodes', label: 'Nodes', icon: '🖥️', group: 'cluster', make: (): BasePage => new ClusterView('nodes')},
-                    {key: 'groups', label: 'Groups', icon: '🗂️', group: 'cluster', make: (): BasePage => new ClusterView('groups')},
-                    {key: 'enrollment', label: 'Add a node', icon: '➕', group: 'cluster', make: (): BasePage => new ClusterView('enrollment')},
-                    {key: 'topology', label: 'Topology', icon: '🕸️', group: 'cluster', make: (): BasePage => new ClusterView('topology')},
-                    {key: 'tunnels', label: 'Tunnels', icon: '🚇', group: 'cluster', make: (): BasePage => new ClusterView('tunnels')},
-                    {key: 'users', label: 'Users & RBAC', icon: '👥', group: 'access', make: (): BasePage => new UsersPage()},
-                    {key: 'pki', label: 'PKI (CA)', icon: '🔐', group: 'access', make: (): BasePage => new PkiPage()}
-                ]
+                tabs: dcTabs
             },
             nodes: [
                 {
@@ -201,47 +262,8 @@ import {UtilRedirect} from './inc/Utils/UtilRedirect.js';
                         {key: 'dashboard', label: 'Dashboard', icon: '📊', make: (): BasePage => new DashboardPage()}
                     ],
                     // a node's features grouped into the four pillars: System · Router ·
-                    // Reverse Proxy · DNS. Each category expands to its pages in the tree.
-                    groups: [
-                        {
-                            key: 'system', label: 'System', icon: '⚙️', leaves: [
-                                {key: 'mode', label: 'Mode', icon: '🎛️', make: (): BasePage => new SystemMode()},
-                                {key: 'gateway', label: 'Gateway', icon: '🌐', make: (): BasePage => new GatewayPage()},
-                                {key: 'cluster', label: 'Cluster', icon: '🔗', make: (): BasePage => new NodeCluster()},
-                                {key: 'registry', label: 'Registry', icon: '🧩', make: (): BasePage => new RegistryPage()},
-                                {key: 'plugins', label: 'Plugins', icon: '🔌', make: (): BasePage => new PluginsPage()},
-                                {key: 'logs', label: 'Logs', icon: '📜', make: (): BasePage => new LogPage()}
-                            ]
-                        },
-                        {
-                            // Shown in BOTH modes: in router mode the Router page manages the
-                            // host NICs (roles/addressing/NAT); in attach mode it renders a
-                            // read-only interface view with the firewall / port-forwarding panel
-                            // still editable. UpnpNat is a router-mode-only feature.
-                            key: 'router', label: 'Router', icon: '🧭', leaves: [
-                                {key: 'router', label: 'Router', icon: '🧭', make: (): BasePage => new RouterPage()},
-                                ...(getNodeMode() === 'router'
-                                    ? [{key: 'upnpnat', label: 'UpnpNat', icon: '🗺️', make: (): BasePage => new UpnpNatPage()}]
-                                    : [])
-                            ]
-                        },
-                        {
-                            key: 'proxy', label: 'Reverse Proxy', icon: '🔀', leaves: [
-                                {key: 'routes', label: 'Routes', icon: '🧵', make: (): BasePage => new RoutesPage()},
-                                {key: 'listens', label: 'Listens', icon: '🚪', make: (): BasePage => new ListensPage()},
-                                {key: 'credential', label: 'Credentials', icon: '📓', make: (): BasePage => new CredentialPage()},
-                                {key: 'ipaccess', label: 'IP Access', icon: '🔒', make: (): BasePage => new IpAccess()},
-                                {key: 'settings', label: 'Settings', icon: '⚙️', make: (): BasePage => new SettingsPage()}
-                            ]
-                        },
-                        {
-                            key: 'dns', label: 'DNS', icon: '🌐', leaves: [
-                                {key: 'domains', label: 'Domains', icon: '🏷️', make: (): BasePage => new DomainsPage()},
-                                {key: 'dyndnsserver', label: 'DynDns Server', icon: '🗄️', make: (): BasePage => new DynDnsServer()},
-                                {key: 'dyndnsclients', label: 'DynDns Clients', icon: '📡', make: (): BasePage => new DynDnsClients()}
-                            ]
-                        }
-                    ]
+                    // Reverse Proxy · DNS — each gated by the part that implements it above.
+                    groups: localGroups
                 }
             ]
         };
