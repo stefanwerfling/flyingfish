@@ -4,6 +4,7 @@ import {ButtonClass, Card, ContentCol, ContentColSize, DialogConfirm, ButtonType
     Td, Th, Tr, ModalDialogType, LeftNavbarLink} from 'bambooo';
 import {BasePage} from './BasePage.js';
 import {UsersEditModal} from './Users/UsersEditModal.js';
+import {RbacManage} from './Users/RbacManage.js';
 
 /**
  * Users
@@ -23,14 +24,24 @@ export class Users extends BasePage {
     protected _userDialog: UsersEditModal;
 
     /**
+     * RBAC management (roles, groups, memberships)
+     * @protected
+     */
+    protected _rbac: RbacManage;
+
+    /**
      * constructor
      */
     public constructor() {
         super();
 
-        this.setTitle('Users');
+        this.setTitle('Users & RBAC');
 
         this._userDialog = new UsersEditModal();
+
+        this._rbac = new RbacManage((icon, title) => {
+            this._toast.fire({icon: icon, title: title});
+        });
 
         // eslint-disable-next-line no-new
         new LeftNavbarLink(this._wrapper.getNavbar().getLeftNavbar(), 'Add User', () => {
@@ -207,6 +218,9 @@ export class Users extends BasePage {
 
         // load table
         this._onLoadTable();
+
+        // RBAC management cards (roles, groups, memberships) below the user list
+        await this._rbac.render(content);
     }
 
 }
