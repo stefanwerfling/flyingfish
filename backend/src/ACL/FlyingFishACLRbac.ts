@@ -49,6 +49,15 @@ export class FlyingFishACLRbac extends ACLRbac<Role, FlyingFishRights> {
             return true;
         }
 
+        // Generic, registry-name-based rule: a grant of an ancestor key covers its
+        // descendants — holding `listen` grants `listen.read`, holding `domain` grants
+        // `domain.permissions.manage`. This lets a module (first- or third-party) define
+        // rights purely as `<module>.<action>` strings, with no built-in enum or tree
+        // entry required; the registered part's declared permission keys are enough.
+        if (userRightList?.length && FlyingFishACLRbac._grantedByPrefix(userRightList, right)) {
+            return true;
+        }
+
         if (userRightList?.length) {
             const tree: RightsTree = {...FlyingFishACLRbac.RIGHTS};
 
@@ -78,6 +87,26 @@ export class FlyingFishACLRbac extends ACLRbac<Role, FlyingFishRights> {
      */
     private static _contains(tree: RightsTree, right: string): boolean {
         return Object.entries(tree).some(([key, children]) => key === right || FlyingFishACLRbac._contains(children, right));
+    }
+
+    /**
+     * Whether the user's rights contain the requested key or any dot-separated ancestor of
+     * it — the generic module-rights rule: `listen` ⊇ `listen.read`, `domain` ⊇
+     * `domain.permissions.manage`. No built-in hierarchy needed; the key string is enough.
+     * @param userRightList - the user's effective rights
+     * @param right - the requested permission key
+     */
+    private static _grantedByPrefix(userRightList: ACLRight[], right: string): boolean {
+        const granted = new Set(userRightList.map((entry) => `${entry}`));
+        const segments = `${right}`.split('.');
+
+        for (let count = segments.length; count > 0; count--) {
+            if (granted.has(segments.slice(0, count).join('.'))) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
 }

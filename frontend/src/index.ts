@@ -26,6 +26,7 @@ import {Registry as RegistryPage} from './inc/Pages/Registry.js';
 import {NodeCluster} from './inc/Pages/NodeCluster.js';
 import {SystemMode, getNodeMode, loadNodeConfig} from './inc/Pages/SystemMode.js';
 import {hasPart, loadRegisteredParts} from './inc/Utils/RegisteredParts.js';
+import {hasRight, setUserRights} from './inc/Utils/UserRights.js';
 import {Users as UsersPage} from './inc/Pages/Users.js';
 import {UtilAvatarGenerator} from './inc/Utils/UtilAvatarGenerator.js';
 import {UtilColor} from './inc/Utils/UtilColor.js';
@@ -96,6 +97,11 @@ import {UtilRedirect} from './inc/Utils/UtilRedirect.js';
 
         const currentuser = await UserAPI.getUserInfo();
 
+        // Record the user's effective rights so the sidebar can hide modules the user
+        // has no read right for (RBAC epic 9.5.13). A superadmin (the `*` wildcard / `root`
+        // role) sees everything; an older backend that omits rights fails open.
+        setUserRights(currentuser);
+
         if (currentuser) {
             const up = page.getWrapper().getMainSidebar().getSidebar().getUserPanel();
 
@@ -165,9 +171,9 @@ import {UtilRedirect} from './inc/Utils/UtilRedirect.js';
 
         const selfEntry = selfNodeUid === null ? undefined : roster.find((n) => n.nodeUid === selfNodeUid);
 
-        // Datacenter tabs gated by part presence: the cluster-plane tabs need the `cluster`
-        // part, PKI needs the `pki` part. Summary + Users & RBAC are backend-native and
-        // always shown.
+        // Datacenter tabs gated by part presence AND the user's rights: the cluster-plane
+        // tabs need the `cluster` part, PKI needs the `pki` part, Users & RBAC needs a
+        // manage right (rbac/users). Summary is always shown.
         const dcTabs: NavTab[] = [
             {key: 'overview', label: 'Summary', icon: '📊', group: 'status', make: (): BasePage => new ClusterView('overview')},
             ...hasPart('cluster') ? [
@@ -177,14 +183,17 @@ import {UtilRedirect} from './inc/Utils/UtilRedirect.js';
                 {key: 'topology', label: 'Topology', icon: '🕸️', group: 'cluster', make: (): BasePage => new ClusterView('topology')},
                 {key: 'tunnels', label: 'Tunnels', icon: '🚇', group: 'cluster', make: (): BasePage => new ClusterView('tunnels')}
             ] : [],
-            {key: 'users', label: 'Users & RBAC', icon: '👥', group: 'access', make: (): BasePage => new UsersPage()},
+            ...hasRight('rbac.manage') || hasRight('user.manage')
+                ? [{key: 'users', label: 'Users & RBAC', icon: '👥', group: 'access', make: (): BasePage => new UsersPage()}]
+                : [],
             ...hasPart('pki') ? [{key: 'pki', label: 'PKI (CA)', icon: '🔐', group: 'access', make: (): BasePage => new PkiPage()}] : []
         ];
 
-        // Node categories gated by the part that implements them (coupled to the Registry):
-        // Reverse Proxy → nginx, Router → hostagent, DNS → dns/ddns, the Cluster page →
-        // cluster. System stays (backend-native; holds the Registry/Logs views, so the admin
-        // can always inspect what is deployed). Categories with no remaining leaves drop out.
+        // Node categories gated by the part that implements them (coupled to the Registry)
+        // AND by the user's read right where one exists: Reverse Proxy → nginx, Router →
+        // hostagent + router.read, DNS → dns + domain.read / ddns, the Cluster page →
+        // cluster, Logs → logs.read. Modules without a defined right stay visible to any
+        // logged-in user. Categories with no remaining leaves drop out.
         const localGroups: NavGroup[] = [
             {
                 key: 'system', label: 'System', icon: '⚙️', leaves: [
@@ -193,7 +202,7 @@ import {UtilRedirect} from './inc/Utils/UtilRedirect.js';
                     ...hasPart('cluster') ? [{key: 'cluster', label: 'Cluster', icon: '🔗', make: (): BasePage => new NodeCluster()}] : [],
                     {key: 'registry', label: 'Registry', icon: '🧩', make: (): BasePage => new RegistryPage()},
                     {key: 'plugins', label: 'Plugins', icon: '🔌', make: (): BasePage => new PluginsPage()},
-                    {key: 'logs', label: 'Logs', icon: '📜', make: (): BasePage => new LogPage()}
+                    ...hasRight('logs.read') ? [{key: 'logs', label: 'Logs', icon: '📜', make: (): BasePage => new LogPage()}] : []
                 ]
             },
             {
@@ -202,7 +211,7 @@ import {UtilRedirect} from './inc/Utils/UtilRedirect.js';
                 // port-forwarding panel still editable. UpnpNat is a router-mode-only feature.
                 // Both need the hostagent part (network devices).
                 key: 'router', label: 'Router', icon: '🧭', leaves: [
-                    ...hasPart('hostagent') ? [{key: 'router', label: 'Router', icon: '🧭', make: (): BasePage => new RouterPage()}] : [],
+                    ...hasPart('hostagent') && hasRight('router.read') ? [{key: 'router', label: 'Router', icon: '🧭', make: (): BasePage => new RouterPage()}] : [],
                     ...hasPart('hostagent') && getNodeMode() === 'router'
                         ? [{key: 'upnpnat', label: 'UpnpNat', icon: '🗺️', make: (): BasePage => new UpnpNatPage()}]
                         : []
@@ -219,7 +228,7 @@ import {UtilRedirect} from './inc/Utils/UtilRedirect.js';
             },
             {
                 key: 'dns', label: 'DNS', icon: '🌐', leaves: [
-                    ...hasPart('dns') ? [{key: 'domains', label: 'Domains', icon: '🏷️', make: (): BasePage => new DomainsPage()}] : [],
+                    ...hasPart('dns') && hasRight('domain.read') ? [{key: 'domains', label: 'Domains', icon: '🏷️', make: (): BasePage => new DomainsPage()}] : [],
                     ...hasPart('ddns') ? [
                         {key: 'dyndnsserver', label: 'DynDns Server', icon: '🗄️', make: (): BasePage => new DynDnsServer()},
                         {key: 'dyndnsclients', label: 'DynDns Clients', icon: '📡', make: (): BasePage => new DynDnsClients()}
