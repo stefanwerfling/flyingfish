@@ -20,6 +20,7 @@ import {Config} from './inc/Config/Config.js';
 import {DhcpClientRunner} from './inc/Wan/DhcpClientRunner.js';
 import {WanConfigClient} from './inc/Wan/WanConfigClient.js';
 import {WanIpv6Maintainer} from './inc/Wan/WanIpv6Maintainer.js';
+import {WanMtuApplier} from './inc/Wan/WanMtuApplier.js';
 import {WanLeaseReporter} from './inc/Wan/WanLeaseReporter.js';
 import {HostRouteProbe} from './inc/Discovery/HostRouteProbe.js';
 import {HostInfoReporter} from './inc/Discovery/HostInfoReporter.js';
@@ -178,6 +179,10 @@ import {NetfilterConfigClient} from './inc/Netfilter/NetfilterConfigClient.js';
         // Keeps the WAN's IPv6 addressing healthy across ISP prefix rotations (removes
         // black-hole deprecated prefixes → kernel purges their masqueraded conntrack).
         const wanIpv6Maintainer = new WanIpv6Maintainer();
+        // Keeps the WAN NIC's MTU correct (manual or auto-probed) so the native `rt mtu`
+        // MSS clamp matches the real upstream PMTU — fixes TCP streams stalling mid-transfer
+        // behind a smaller-PMTU uplink (e.g. Telekom PPPoE = 1492).
+        const wanMtuApplier = new WanMtuApplier();
         const lanRunners = new Map<string, DnsmasqRunner>();
         // One Kea DHCPv6 process serves prefix delegation for ALL pd-server LANs (dnsmasq
         // can't delegate); it runs alongside dnsmasq (which keeps DHCPv4 + RA/SLAAC).
@@ -185,7 +190,7 @@ import {NetfilterConfigClient} from './inc/Netfilter/NetfilterConfigClient.js';
 
         // WAN: run udhcpc on the wan-role interface.
         const reconcileWan = async(): Promise<void> => {
-            const wanInterface = await wanConfigClient.fetchWanInterface();
+            const {wanInterface, wanMtu} = await wanConfigClient.fetchWan();
 
             if (wanInterface === '') {
                 if (wanRunner !== null) {
@@ -195,6 +200,10 @@ import {NetfilterConfigClient} from './inc/Netfilter/NetfilterConfigClient.js';
 
                 return;
             }
+
+            // Keep the WAN NIC's MTU correct (manual override, or auto-probed path MTU) so the
+            // `rt mtu` MSS clamp matches the real uplink — otherwise full-size segments stall.
+            await wanMtuApplier.reconcile(wanInterface, wanMtu);
 
             // Drop stale (deprecated) WAN IPv6 prefixes left behind by ISP prefix rotations,
             // so NAT66 never masquerades to a black-holed source (see WanIpv6Maintainer).

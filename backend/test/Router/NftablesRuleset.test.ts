@@ -116,7 +116,8 @@ describe('resolveNftablesRouterConfig', () => {
                 {name: 'wlan0', nat44: true, ipv6Mode: 'pd'}
             ],
             forward: true,
-            forwards: []
+            forwards: [],
+            wanMtu: 0
         });
     });
 
@@ -126,7 +127,7 @@ describe('resolveNftablesRouterConfig', () => {
             null
         );
 
-        expect(config).toEqual({wanInterface: 'eth0', lans: [], forward: true, forwards: []});
+        expect(config).toEqual({wanInterface: 'eth0', lans: [], forward: true, forwards: [], wanMtu: 0});
     });
 
     test('an unknown ipv6 mode on a LAN falls back to off; no WAN role → empty wanInterface', () => {
@@ -137,5 +138,31 @@ describe('resolveNftablesRouterConfig', () => {
 
         expect(config.wanInterface).toBe('');
         expect(config.lans).toEqual([{name: 'eth1', nat44: false, ipv6Mode: 'off'}]);
+    });
+
+    test('surfaces the WAN interface MTU override as wanMtu; LAN mtu is ignored', () => {
+        const config = resolveNftablesRouterConfig(
+            [
+                {name: 'eth0', role: 'wan', disable: false, nat44_enabled: false, ipv6_mode: 'off', mtu: 1492},
+                {name: 'eth1', role: 'lan', disable: false, nat44_enabled: true, ipv6_mode: 'nat66', mtu: 9000}
+            ],
+            {forward_enabled: true}
+        );
+
+        expect(config.wanMtu).toBe(1492);
+    });
+
+    test('wanMtu defaults to 0 (auto) when the WAN interface has no mtu / there is no WAN', () => {
+        const auto = resolveNftablesRouterConfig(
+            [{name: 'eth0', role: 'wan', disable: false, nat44_enabled: false, ipv6_mode: 'off'}],
+            {forward_enabled: true}
+        );
+        const noWan = resolveNftablesRouterConfig(
+            [{name: 'eth1', role: 'lan', disable: false, nat44_enabled: false, ipv6_mode: 'off', mtu: 1400}],
+            {forward_enabled: true}
+        );
+
+        expect(auto.wanMtu).toBe(0);
+        expect(noWan.wanMtu).toBe(0);
     });
 });

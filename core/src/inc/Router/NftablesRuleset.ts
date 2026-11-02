@@ -47,6 +47,13 @@ export type NftablesRouterConfig = {
      * openings (the WAN firewall stays fully closed).
      */
     forwards?: NftablesForward[];
+
+    /**
+     * The WAN interface's configured link MTU: 0 = auto (the hostagent probes the path MTU),
+     * > 0 = manual override. The hostagent applies it to the WAN NIC so the `rt mtu` MSS
+     * clamp matches the real upstream PMTU.
+     */
+    wanMtu?: number;
 };
 
 /**
@@ -106,6 +113,9 @@ export type NftablesInterfaceInput = {
     disable: boolean;
     nat44_enabled: boolean;
     ipv6_mode: string;
+    // Link MTU override (0 = auto). Only the WAN interface's value is surfaced (as
+    // `wanMtu`); optional so older callers stay valid.
+    mtu?: number;
 };
 
 /**
@@ -151,7 +161,10 @@ export const resolveNftablesRouterConfig = (
         // deliberately block LAN→WAN. (The netfilter addon expresses "off" as scoped
         // LAN→WAN drops, not a blanket forward DROP, so Docker/foreign traffic is safe.)
         forward: policy?.forward_enabled ?? true,
-        forwards: resolvePortForwards(forwards)
+        forwards: resolvePortForwards(forwards),
+        // Surface the WAN interface's MTU override (0/absent = auto) so the hostagent can
+        // set the WAN NIC's MTU and the `rt mtu` MSS clamp matches the real upstream PMTU.
+        wanMtu: wan?.mtu ?? 0
     };
 };
 

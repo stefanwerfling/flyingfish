@@ -116,7 +116,8 @@ export class Router extends DefaultRoute {
                         ipv4_prefix: entry.ipv4_prefix,
                         disable: entry.disable,
                         nat44_enabled: entry.nat44_enabled,
-                        ipv6_mode: entry.ipv6_mode
+                        ipv6_mode: entry.ipv6_mode,
+                        mtu: entry.mtu
                     })),
                     availableInterfaces: availableInterfaces.value,
                     natPolicy: natPolicy === null ? null : {
@@ -203,6 +204,7 @@ export class Router extends DefaultRoute {
             entity.disable = body.disable ?? false;
             entity.nat44_enabled = body.nat44_enabled ?? false;
             entity.ipv6_mode = body.ipv6_mode ?? 'off';
+            entity.mtu = body.mtu ?? 0;
             await NetworkInterfaceServiceDB.getInstance().save(entity);
 
             return {statusCode: StatusCodes.OK};
@@ -364,7 +366,8 @@ export class Router extends DefaultRoute {
                             role: entry.role,
                             disable: entry.disable,
                             nat44_enabled: entry.nat44_enabled,
-                            ipv6_mode: entry.ipv6_mode
+                            ipv6_mode: entry.ipv6_mode,
+                            mtu: entry.mtu
                         })),
                         policy === null ? null : {forward_enabled: policy.forward_enabled},
                         resolvedForwards

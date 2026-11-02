@@ -99,4 +99,15 @@ export class NetworkInterface extends DBBaseEntityId {
     })
     public ipv6_mode!: string;
 
+    /**
+     * Link MTU override. 0 = auto: on a `wan`-role interface the hostagent probes the real
+     * upstream path MTU and applies it, so the native `rt mtu` MSS clamp matches a smaller
+     * PMTU (e.g. 1492 on Telekom PPPoE) — without this, full-size 1500-byte segments are
+     * black-holed and TCP streams stall mid-transfer. A value > 0 is a manual override.
+     */
+    @Column({
+        default: 0
+    })
+    public mtu!: number;
+
 }

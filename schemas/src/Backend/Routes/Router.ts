@@ -25,7 +25,12 @@ export const SchemaNetworkInterfaceEntry = Vts.object({
     // Per-LAN NAT (Pi-router UI v2): each LAN carries its own NAT44 + IPv6 mode
     // (off/nat66/pd). Optional so older callers stay valid.
     nat44_enabled: Vts.optional(Vts.boolean()),
-    ipv6_mode: Vts.optional(Vts.string())
+    ipv6_mode: Vts.optional(Vts.string()),
+    // Link MTU override. 0 (or absent) = auto: on a WAN interface the hostagent probes
+    // the real path MTU and sets it (so the `rt mtu` MSS clamp matches a smaller upstream
+    // PMTU, e.g. 1492 on Telekom PPPoE — the fix for TCP streams stalling mid-transfer).
+    // A value > 0 is a manual override. Optional so older callers stay valid.
+    mtu: Vts.optional(Vts.number())
 });
 
 /**
@@ -273,7 +278,11 @@ export const SchemaNftablesRouterConfig = Vts.object({
     forward: Vts.boolean(),
     // Inbound firewall / port-forwarding rules (Phase 2). Optional so an older hostagent
     // build tolerates the field / a missing field defaults to none.
-    forwards: Vts.optional(Vts.array(SchemaNftablesForward))
+    forwards: Vts.optional(Vts.array(SchemaNftablesForward)),
+    // The WAN interface's configured link MTU: 0 = auto (the hostagent probes the path
+    // MTU and applies it), > 0 = manual override. Optional so an older hostagent build
+    // tolerates a missing field (treated as 0/auto).
+    wanMtu: Vts.optional(Vts.number())
 });
 
 /**

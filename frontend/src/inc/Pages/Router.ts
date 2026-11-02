@@ -165,7 +165,8 @@ export class Router extends BasePage {
                     ipv4_prefix: this._interfaceDialog.getIpv4Prefix(),
                     disable: this._interfaceDialog.getDisable(),
                     nat44_enabled: this._interfaceDialog.getNat44Enabled(),
-                    ipv6_mode: this._interfaceDialog.getIpv6Mode()
+                    ipv6_mode: this._interfaceDialog.getIpv6Mode(),
+                    mtu: this._interfaceDialog.getMtu()
                 };
 
                 if (await RouterAPI.saveInterface(entry)) {
@@ -816,6 +817,7 @@ export class Router extends BasePage {
         this._interfaceDialog.setDisable(iface.disable ?? false);
         this._interfaceDialog.setNat44Enabled(iface.nat44_enabled ?? false);
         this._interfaceDialog.setIpv6Mode(iface.ipv6_mode ?? 'off');
+        this._interfaceDialog.setMtu(iface.mtu ?? 0);
     }
 
     /**

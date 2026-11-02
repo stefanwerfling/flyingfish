@@ -33,6 +33,8 @@ export class RouterInterfaceEditModal {
 
     protected readonly _selectIpv6Mode: FfrSelect;
 
+    protected readonly _inMtu: FfrInput;
+
     protected readonly _switchDisable: FfrSwitch;
 
     /**
@@ -102,6 +104,14 @@ export class RouterInterfaceEditModal {
 
         // --- Options ------------------------------------------------------------------------------------------------
         const secOpt = new FfrSection(body, 'Options');
+        this._inMtu = new FfrInput(false, '0');
+        new FfrField(
+            secOpt.element,
+            'MTU (WAN)',
+            '0 = auto-detect the uplink path MTU. Set e.g. 1492 for a Telekom/PPPoE line if auto-detection fails — ' +
+            'a too-high MTU makes large TCP transfers stall mid-stream.'
+        ).mount(this._inMtu.element);
+
         this._switchDisable = new FfrSwitch('Disable this interface', false);
         secOpt.element.append(this._switchDisable.element);
     }
@@ -310,6 +320,21 @@ export class RouterInterfaceEditModal {
     }
 
     /**
+     * setMtu
+     * @param mtu - link MTU (0 = auto)
+     */
+    public setMtu(mtu: number): void {
+        this._inMtu.setValue(`${mtu}`);
+    }
+
+    /**
+     * getMtu
+     */
+    public getMtu(): number {
+        return parseInt(this._inMtu.getValue(), 10) || 0;
+    }
+
+    /**
      * resetValues
      */
     public resetValues(): void {
@@ -324,6 +349,7 @@ export class RouterInterfaceEditModal {
         this.setDisable(false);
         this.setNat44Enabled(false);
         this.setIpv6Mode('off');
+        this.setMtu(0);
     }
 
 }
