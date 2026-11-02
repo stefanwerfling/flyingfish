@@ -210,6 +210,10 @@ import {NetfilterConfigClient} from './inc/Netfilter/NetfilterConfigClient.js';
             }
         );
         const lanRunners = new Map<string, DnsmasqRunner>();
+        // The native RA sender takes IPv6 Router Advertisements over from dnsmasq (so we own
+        // the NAT66 timing). Tracks iface → a params key, to (re)start only on change.
+        const raState = new Map<string, string>();
+        const nativeRaAvailable = typeof netfilterBinding?.raStart === 'function';
         // One Kea DHCPv6 process serves prefix delegation for ALL pd-server LANs (dnsmasq
         // can't delegate); it runs alongside dnsmasq (which keeps DHCPv4 + RA/SLAAC).
         const keaRunner = new KeaRunner();
@@ -252,10 +256,46 @@ import {NetfilterConfigClient} from './inc/Netfilter/NetfilterConfigClient.js';
             }
         };
 
+        // Start/restart the native IPv6 RA sender for a LAN (only when its params changed, so
+        // the sender thread is not churned every reconcile). The router lifetime is kept above
+        // the prefix lifetimes — the addon rejects an unsafe config — which is the NAT66 fix.
+        const reconcileNativeRa = (iface: string, lan: {ipv6Mode: string; ipv6Ula: string; leaseSeconds: number; raRouterLifetime: number; raInterval: number;}): boolean => {
+            const prefix = lan.ipv6Ula.split('/')[0];
+            const preferred = lan.leaseSeconds > 0 ? lan.leaseSeconds : 3600;
+            const valid = preferred;
+            // Keep the router lifetime strictly above the prefix lifetimes (with headroom).
+            const routerLifetime = Math.max(lan.raRouterLifetime > 0 ? lan.raRouterLifetime : 9000, valid + 600);
+            const interval = lan.raInterval > 0 ? lan.raInterval : 60;
+            // pd-server: set the RA Other-config flag so the downstream router keeps doing
+            // DHCPv6-PD (requesting its delegated prefix) — nat66 is pure SLAAC (O off).
+            const otherConfig = lan.ipv6Mode === 'pd-server';
+            const key = `${prefix}|${routerLifetime}|${valid}|${preferred}|${interval}|${otherConfig}`;
+
+            if (raState.get(iface) === key) {
+                return true; // already advertising this exact config
+            }
+
+            try {
+                netfilterBinding!.raStart!(iface, prefix, 64, routerLifetime, valid, preferred, 0, '', otherConfig, interval);
+                raState.set(iface, key);
+                Logger.getLogger().info(`Hostagent LAN: native RA on ${iface} (prefix ${prefix}/64, router-lifetime ${routerLifetime}s, interval ${interval}s, O=${otherConfig})`);
+
+                return true;
+            } catch (error) {
+                // Could not take over RA → leave dnsmasq's RA on (never leave the link with NO
+                // RA sender, which would expire downstream IPv6).
+                Logger.getLogger().warn(`Hostagent LAN: could not start native RA on ${iface} — keeping dnsmasq RA`, error);
+
+                return false;
+            }
+        };
+
         // LAN: run dnsmasq on the lan-role interface.
         const reconcileLan = async(): Promise<void> => {
             const lanConfigs = await lanConfigClient.fetchConfigs();
             const seen = new Set<string>();
+            // LANs that have the native RA sender this cycle (others get it stopped below).
+            const raWanted = new Set<string>();
             // pd-server LANs delegate ULA prefixes downstream via a single shared Kea.
             const pdInputs: {interface: string; ula: string; leaseSeconds: number;}[] = [];
 
@@ -299,8 +339,26 @@ import {NetfilterConfigClient} from './inc/Netfilter/NetfilterConfigClient.js';
                     pdInputs.push({interface: iface, ula: lanConfig.ipv6Ula, leaseSeconds: lanConfig.leaseSeconds});
                 }
 
+                // IPv6 RA: when the native sender is available, FlyingFish advertises the RA
+                // itself (so we control the lifetimes — the NAT66 stability fix) and dnsmasq's
+                // RA is switched OFF to avoid two senders on one link. Falls back to dnsmasq's
+                // RA when the binding lacks raStart.
+                const wantRa = lanConfig.raEnable &&
+                    (lanConfig.ipv6Mode === 'nat66' || lanConfig.ipv6Mode === 'pd-server') &&
+                    lanConfig.ipv6Ula !== '';
+
+                // Only disable dnsmasq's RA if the native sender ACTUALLY took over — a failed
+                // native start must fall back to dnsmasq RA, never leave the link with no RA.
+                const nativeRa = nativeRaAvailable && wantRa && reconcileNativeRa(iface, lanConfig);
+
+                if (nativeRa) {
+                    raWanted.add(iface);
+                }
+
                 const dnsmasqConfig: DnsmasqConfig = {
                     ...lanConfig,
+                    // Native RA owns the advertisement → stop dnsmasq from also sending it.
+                    raEnable: nativeRa ? false : lanConfig.raEnable,
                     leaseFile: path.join(os.tmpdir(), `ff-lan-${iface}.leases`)
                 };
 
@@ -331,6 +389,21 @@ import {NetfilterConfigClient} from './inc/Netfilter/NetfilterConfigClient.js';
                     runner.stop();
                     lanRunners.delete(iface);
                     Logger.getLogger().info(`Hostagent LAN: dnsmasq stopped for removed interface ${iface}`);
+                }
+            }
+
+            // Stop the native RA sender for interfaces that no longer want it (removed, RA
+            // disabled, or mode changed) — so dnsmasq can take RA back / the link goes quiet.
+            for (const iface of raState.keys()) {
+                if (!raWanted.has(iface)) {
+                    try {
+                        netfilterBinding?.raStop?.(iface);
+                    } catch {
+                        // best-effort
+                    }
+
+                    raState.delete(iface);
+                    Logger.getLogger().info(`Hostagent LAN: native RA stopped for ${iface}`);
                 }
             }
 

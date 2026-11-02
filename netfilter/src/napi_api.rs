@@ -3,8 +3,10 @@
 //! library (`router` + `socket`) instead of rustables. Gated behind the `napi` feature so the
 //! pure modules stay testable without the Node runtime.
 
-use crate::{pmtu, router, socket};
+use crate::{pmtu, radv, router, socket};
 use napi_derive::napi;
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
 use netlink_packet_core::{NetlinkMessage, NetlinkPayload, NLM_F_REQUEST};
 use netlink_packet_route::address::{AddressAttribute, AddressFlag};
 use netlink_packet_route::link::LinkAttribute;
@@ -535,4 +537,101 @@ async fn neigh_list_impl(dev: &str) -> Result<Vec<NeighInfo>, Box<dyn Error>> {
 #[napi]
 pub fn neigh_list(dev: String) -> napi::Result<Vec<NeighInfo>> {
     run_route_t(neigh_list_impl(&dev))
+}
+
+// ---------------------------------------------------------------------------------------
+// Native IPv6 Router Advertisement sender — takes RA over from dnsmasq so FlyingFish owns
+// the NAT66 timing (see `radv`). One background sender per LAN interface, tracked here.
+// ---------------------------------------------------------------------------------------
+
+/// The per-interface running RA senders.
+static RA_SENDERS: OnceLock<Mutex<HashMap<String, radv::RaSender>>> = OnceLock::new();
+
+fn ra_registry() -> &'static Mutex<HashMap<String, radv::RaSender>> {
+    RA_SENDERS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Parse an `aa:bb:cc:dd:ee:ff` MAC into 6 bytes (all-zero on a malformed part → the RA just
+/// omits the source-link-layer option).
+fn parse_mac(mac: &str) -> [u8; 6] {
+    let mut out = [0u8; 6];
+    for (i, part) in mac.split(':').enumerate().take(6) {
+        out[i] = u8::from_str_radix(part, 16).unwrap_or(0);
+    }
+    out
+}
+
+/// Start (or restart) the native RA sender on `iface`, advertising `prefix`/`prefixLen` every
+/// `intervalSec` seconds. `routerLifetime` MUST exceed the prefix preferred/valid lifetimes
+/// (enforced in the addon) so a downstream host's default route never expires before its
+/// address. Replaces dnsmasq's RA — only one sender per link.
+/// @param iface - the LAN interface
+/// @param prefix - the advertised /64 prefix (network address)
+/// @param prefixLen - the prefix length (normally 64)
+/// @param routerLifetime - router lifetime in seconds
+/// @param prefixValid - prefix valid lifetime in seconds
+/// @param prefixPreferred - prefix preferred lifetime in seconds
+/// @param mtu - link MTU to advertise (0 = omit)
+/// @param sourceMac - the router's MAC on this interface (empty = omit the option)
+/// @param intervalSec - the unsolicited re-advertise period in seconds
+#[napi]
+#[allow(clippy::too_many_arguments)]
+pub fn ra_start(
+    iface: String,
+    prefix: String,
+    prefix_len: u8,
+    router_lifetime: u32,
+    prefix_valid: u32,
+    prefix_preferred: u32,
+    mtu: u32,
+    source_mac: String,
+    other_config: bool,
+    interval_sec: u32,
+) -> napi::Result<()> {
+    let parsed: Ipv6Addr =
+        prefix.parse().map_err(|_| napi::Error::from_reason(format!("invalid prefix: {prefix}")))?;
+
+    // Mask off the host bits so a gateway address (e.g. fd00:50::1/64) becomes the network
+    // the PIO must advertise (fd00:50::). Clamp the prefix length to a sane IPv6 range.
+    let plen = prefix_len.min(128);
+    let bits = u128::from_be_bytes(parsed.octets());
+    let mask = if plen == 0 { 0 } else { u128::MAX << (128 - u32::from(plen)) };
+    let prefix6 = Ipv6Addr::from((bits & mask).to_be_bytes());
+
+    let config = radv::RaConfig {
+        prefix: prefix6,
+        prefix_len: plen,
+        router_lifetime: router_lifetime.min(u32::from(u16::MAX)) as u16,
+        prefix_valid,
+        prefix_preferred,
+        mtu,
+        source_mac: parse_mac(&source_mac),
+        other_config,
+    };
+
+    let sender = radv::RaSender::start(&iface, config, Duration::from_secs(u64::from(interval_sec.max(1))))
+        .map_err(|error| napi::Error::from_reason(error.to_string()))?;
+
+    // Swap in the new sender, stopping any previous one for this interface OUTSIDE the lock
+    // (its stop() joins a thread, which could take up to one interval).
+    let previous = {
+        let mut map = ra_registry().lock().map_err(|_| napi::Error::from_reason("RA registry poisoned"))?;
+        map.insert(iface, sender)
+    };
+    drop(previous);
+
+    Ok(())
+}
+
+/// Stop the native RA sender on `iface` (no-op if none). Hands RA back / silences the link.
+/// @param iface - the LAN interface
+#[napi]
+pub fn ra_stop(iface: String) -> napi::Result<()> {
+    let previous = {
+        let mut map = ra_registry().lock().map_err(|_| napi::Error::from_reason("RA registry poisoned"))?;
+        map.remove(&iface)
+    };
+    drop(previous);
+
+    Ok(())
 }

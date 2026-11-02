@@ -49,6 +49,25 @@ export type NetfilterNativeBinding = {
     hostRouteProbe?(): NetfilterNativeHostRoute | null;
     /** List an interface's neighbour table (replaces `ip neigh show dev`). Optional. */
     neighList?(dev: string): NetfilterNativeNeigh[];
+    /**
+     * Start/restart the native IPv6 Router Advertisement sender on an interface (takes RA over
+     * from dnsmasq). `routerLifetime` must exceed the prefix lifetimes (enforced in the addon).
+     * Optional — older builds lack it.
+     */
+    raStart?(
+        iface: string,
+        prefix: string,
+        prefixLen: number,
+        routerLifetime: number,
+        prefixValid: number,
+        prefixPreferred: number,
+        mtu: number,
+        sourceMac: string,
+        otherConfig: boolean,
+        intervalSec: number
+    ): void;
+    /** Stop the native RA sender on an interface (no-op if none). Optional. */
+    raStop?(iface: string): void;
 };
 
 /** One neighbour-table entry, as the native binding reports it. */

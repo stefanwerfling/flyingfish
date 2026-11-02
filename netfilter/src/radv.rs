@@ -11,7 +11,14 @@
 //! This module is PURE (packet construction + the lifetime invariant); the socket/timer glue
 //! lives in the napi layer. Unit-tested without any network.
 
+use std::io;
+use std::mem::size_of;
 use std::net::Ipv6Addr;
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::thread::JoinHandle;
+use std::time::Duration;
 
 /// ICMPv6 type: Router Advertisement.
 pub const ND_ROUTER_ADVERT: u8 = 134;
@@ -31,6 +38,7 @@ const PREFIX_FLAG_ONLINK: u8 = 0x80;
 const PREFIX_FLAG_AUTO: u8 = 0x40;
 
 /// The inputs for one Router Advertisement.
+#[derive(Clone)]
 pub struct RaConfig {
     /// The advertised /64 prefix (its network address).
     pub prefix: Ipv6Addr,
@@ -48,7 +56,14 @@ pub struct RaConfig {
     pub mtu: u32,
     /// The router's source link-layer (MAC) address (6 bytes; all-zero = omit the option).
     pub source_mac: [u8; 6],
+    /// Set the RA "Other configuration" (O) flag — tells downstream it should use DHCPv6 for
+    /// non-address config. Set for pd-server LANs so a downstream router keeps requesting its
+    /// delegated prefix (IA_PD) via DHCPv6; off for plain nat66 SLAAC.
+    pub other_config: bool,
 }
+
+/// RA flag: Other configuration (DHCPv6 for non-address info).
+const RA_FLAG_OTHER: u8 = 0x40;
 
 /// Whether the RA config satisfies the one invariant that keeps downstream IPv6 alive: the
 /// router lifetime must strictly outlive the prefix's preferred/valid lifetimes (so the host's
@@ -80,7 +95,8 @@ pub fn build_ra(config: &RaConfig) -> Vec<u8> {
     pkt.push(0); // code
     pkt.extend_from_slice(&[0, 0]); // checksum (kernel fills in)
     pkt.push(64); // cur hop limit
-    pkt.push(0); // flags (M=0, O=0 — SLAAC, addresses come from the PIO not DHCPv6)
+    // flags: M=0 (addresses via SLAAC/PIO); O set for pd-server so downstream still DHCPv6-PDs.
+    pkt.push(if config.other_config { RA_FLAG_OTHER } else { 0 });
     pkt.extend_from_slice(&config.router_lifetime.to_be_bytes()); // router lifetime
     pkt.extend_from_slice(&0u32.to_be_bytes()); // reachable time (0 = unspecified)
     pkt.extend_from_slice(&0u32.to_be_bytes()); // retrans timer (0 = unspecified)
@@ -113,6 +129,145 @@ pub fn build_ra(config: &RaConfig) -> Vec<u8> {
     pkt
 }
 
+/// `IPPROTO_ICMPV6` (not always exported by the libc crate under this name).
+const IPPROTO_ICMPV6: libc::c_int = 58;
+/// `ICMP6_FILTER` socket option (linux/icmpv6.h).
+const ICMP6_FILTER: libc::c_int = 1;
+
+/// Open a raw ICMPv6 socket bound to `iface`, hop-limit 255 (required for ND), receiving ONLY
+/// Router Solicitations (so the thread wakes to answer them). Returns the fd + the interface
+/// index (for the link-scoped multicast destination).
+fn open_ra_socket(iface: &str, rcv_timeout: Duration) -> io::Result<(OwnedFd, u32)> {
+    let cstr = std::ffi::CString::new(iface).map_err(|_| io::Error::other("bad interface name"))?;
+    let ifindex = unsafe { libc::if_nametoindex(cstr.as_ptr()) };
+    if ifindex == 0 {
+        return Err(io::Error::last_os_error());
+    }
+
+    let raw = unsafe { libc::socket(libc::AF_INET6, libc::SOCK_RAW, IPPROTO_ICMPV6) };
+    if raw < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: fresh owned fd from socket().
+    let fd = unsafe { OwnedFd::from_raw_fd(raw) };
+
+    let set = |level: libc::c_int, opt: libc::c_int, val: &[u8]| -> io::Result<()> {
+        let rc = unsafe {
+            libc::setsockopt(fd.as_raw_fd(), level, opt, val.as_ptr() as *const libc::c_void, val.len() as libc::socklen_t)
+        };
+        if rc < 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
+    };
+
+    // Neighbour Discovery requires hop limit 255 on both multicast and unicast sends. These
+    // are IPv6-level options (IPPROTO_IPV6), NOT ICMPv6-level — using the wrong level gives
+    // ENOPROTOOPT.
+    let hops: libc::c_int = 255;
+    set(libc::IPPROTO_IPV6, libc::IPV6_MULTICAST_HOPS, &hops.to_ne_bytes())?;
+    set(libc::IPPROTO_IPV6, libc::IPV6_UNICAST_HOPS, &hops.to_ne_bytes())?;
+    // Bind to the LAN NIC so RAs egress exactly it.
+    set(libc::SOL_SOCKET, libc::SO_BINDTODEVICE, cstr.as_bytes_with_nul())?;
+
+    // ICMP6_FILTER: block everything, then pass only Router Solicitation (type 133) — we send
+    // RAs, we only want to RECEIVE RS. Filter is 8 u32 words; a set bit = blocked.
+    let mut filt = [0xffff_ffffu32; 8];
+    let t = ND_ROUTER_SOLICIT as usize;
+    filt[t >> 5] &= !(1u32 << (t & 31));
+    let filt_bytes: Vec<u8> = filt.iter().flat_map(|w| w.to_ne_bytes()).collect();
+    set(IPPROTO_ICMPV6, ICMP6_FILTER, &filt_bytes)?;
+
+    // Wake the send loop at least every interval to re-advertise (and to notice `stop`).
+    let tv = libc::timeval {
+        tv_sec: rcv_timeout.as_secs().max(1) as libc::time_t,
+        tv_usec: 0,
+    };
+    let tv_bytes = unsafe {
+        std::slice::from_raw_parts(&tv as *const _ as *const u8, size_of::<libc::timeval>())
+    };
+    set(libc::SOL_SOCKET, libc::SO_RCVTIMEO, tv_bytes)?;
+
+    Ok((fd, ifindex))
+}
+
+/// Send one RA to the all-nodes multicast address (ff02::1) on the socket's bound link.
+fn send_ra(fd: &OwnedFd, ifindex: u32, packet: &[u8]) -> io::Result<()> {
+    let mut addr: libc::sockaddr_in6 = unsafe { std::mem::zeroed() };
+    addr.sin6_family = libc::AF_INET6 as libc::sa_family_t;
+    addr.sin6_scope_id = ifindex; // link-scoped multicast needs the outgoing ifindex
+    // ff02::1 (all-nodes).
+    addr.sin6_addr.s6_addr = Ipv6Addr::new(0xff02, 0, 0, 0, 0, 0, 0, 1).octets();
+
+    let sent = unsafe {
+        libc::sendto(
+            fd.as_raw_fd(),
+            packet.as_ptr() as *const libc::c_void,
+            packet.len(),
+            0,
+            &addr as *const _ as *const libc::sockaddr,
+            size_of::<libc::sockaddr_in6>() as libc::socklen_t,
+        )
+    };
+    if sent < 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
+}
+
+/// A running Router Advertisement sender for one interface: a background thread multicasts the
+/// RA every `interval` and immediately re-sends on each received Router Solicitation, until
+/// stopped. Takes RA over from dnsmasq so FlyingFish owns the timing (NAT66 stability).
+pub struct RaSender {
+    stop: Arc<AtomicBool>,
+    handle: Option<JoinHandle<()>>,
+}
+
+impl RaSender {
+    /// Start advertising `config` on `iface` every `interval` (and on each RS). The RA lifetime
+    /// invariant ({@link check_ra_lifetime}) is enforced first — a bad config is rejected rather
+    /// than advertised, since a wrong lifetime is exactly what black-holes downstream IPv6.
+    /// @param iface - the LAN interface
+    /// @param config - the RA parameters
+    /// @param interval - the unsolicited re-advertise period
+    pub fn start(iface: &str, config: RaConfig, interval: Duration) -> io::Result<Self> {
+        if let Some(reason) = check_ra_lifetime(&config) {
+            return Err(io::Error::other(format!("unsafe RA config: {reason}")));
+        }
+
+        let (fd, ifindex) = open_ra_socket(iface, interval)?;
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop_thread = Arc::clone(&stop);
+
+        let handle = std::thread::spawn(move || {
+            let packet = build_ra(&config);
+            let mut buf = [0u8; 1500];
+
+            while !stop_thread.load(Ordering::Relaxed) {
+                // Unsolicited (periodic) advertisement — best-effort.
+                let _ = send_ra(&fd, ifindex, &packet);
+
+                // Block up to `interval` for a Router Solicitation; a returned packet means an
+                // RS arrived → loop re-sends immediately (solicited RA). A timeout (recv < 0)
+                // just falls through to the next periodic send. Either way we check `stop`.
+                let _ = unsafe {
+                    libc::recv(fd.as_raw_fd(), buf.as_mut_ptr() as *mut libc::c_void, buf.len(), 0)
+                };
+            }
+        });
+
+        Ok(Self {stop, handle: Some(handle)})
+    }
+
+    /// Stop advertising: signal the thread and join it (it wakes within one interval).
+    pub fn stop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+impl Drop for RaSender {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -126,7 +281,16 @@ mod tests {
             prefix_preferred: 3600,
             mtu: 1492,
             source_mac: [0x00, 0x11, 0x6b, 0x65, 0xfa, 0x05],
+            other_config: false,
         }
+    }
+
+    #[test]
+    fn other_config_flag_toggles_the_o_bit() {
+        let mut c = cfg();
+        assert_eq!(build_ra(&c)[5] & RA_FLAG_OTHER, 0);
+        c.other_config = true;
+        assert_eq!(build_ra(&c)[5] & RA_FLAG_OTHER, RA_FLAG_OTHER);
     }
 
     #[test]
