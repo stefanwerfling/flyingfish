@@ -70,7 +70,9 @@ FROM node:22-bookworm-slim AS runtime
 # delegated prefixes itself (watching Kea's lease file), so there is no shell-out hook.
 # (netfilter — incl. the MSS clamp — runs entirely over netlink via the .node addon; it
 # needs NET_ADMIN but no `nft` binary and no extra package.)
-RUN apt-get update -y && apt-get install -y udhcpc dnsmasq iproute2 kea-dhcp6-server && rm -rf /var/lib/apt/lists/*
+# iputils-ping: the WAN MTU auto-detect probes the real path MTU with `ping -M do` (DF);
+# busybox ping cannot set the don't-fragment flag, so the full iputils ping is required.
+RUN apt-get update -y && apt-get install -y udhcpc dnsmasq iproute2 kea-dhcp6-server iputils-ping && rm -rf /var/lib/apt/lists/*
 RUN mkdir -p /var/lib/flyingfish
 
 WORKDIR /opt/flyingfish
