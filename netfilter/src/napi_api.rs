@@ -484,3 +484,55 @@ async fn host_route_probe_impl() -> Result<Option<HostRouteInfo>, Box<dyn Error>
 pub fn host_route_probe() -> napi::Result<Option<HostRouteInfo>> {
     run_route_t(host_route_probe_impl())
 }
+
+/// One neighbour-table entry on an interface (JS: `{ address, lladdr }`).
+#[napi(object)]
+pub struct NeighInfo {
+    /// The neighbour's IP (the next-hop candidate).
+    pub address: String,
+    /// The neighbour's link-layer (MAC) address, lowercase `aa:bb:..` (empty if none).
+    pub lladdr: String,
+}
+
+async fn neigh_list_impl(dev: &str) -> Result<Vec<NeighInfo>, Box<dyn Error>> {
+    use futures::TryStreamExt;
+    let (connection, handle, _) = rtnetlink::new_connection()?;
+    tokio::spawn(connection);
+    let index = if_index(&handle, dev).await?;
+
+    let mut stream = handle.neighbours().get().execute();
+    let mut out = Vec::new();
+
+    while let Some(neigh) = stream.try_next().await? {
+        // The neighbour message's interface index lives in the header; skip other links.
+        if neigh.header.ifindex != index {
+            continue;
+        }
+
+        let mut address: Option<IpAddr> = None;
+        let mut lladdr = String::new();
+
+        for attr in &neigh.attributes {
+            match attr {
+                NeighbourAttribute::Destination(NeighbourAddress::Inet(ip)) => address = Some(IpAddr::V4(*ip)),
+                NeighbourAttribute::Destination(NeighbourAddress::Inet6(ip)) => address = Some(IpAddr::V6(*ip)),
+                NeighbourAttribute::LinkLocalAddress(bytes) if bytes.len() == 6 => lladdr = format_mac(bytes),
+                _ => {}
+            }
+        }
+
+        if let Some(ip) = address {
+            out.push(NeighInfo {address: ip.to_string(), lladdr});
+        }
+    }
+
+    Ok(out)
+}
+
+/// List an interface's neighbour (ARP/ND) table entries — the native replacement for
+/// `ip neigh show dev <dev>`. Used to resolve a downstream router's link-local next-hop by
+/// its MAC (DHCPv6-PD routing).
+#[napi]
+pub fn neigh_list(dev: String) -> napi::Result<Vec<NeighInfo>> {
+    run_route_t(neigh_list_impl(&dev))
+}

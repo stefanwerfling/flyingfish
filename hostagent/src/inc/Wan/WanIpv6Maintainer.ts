@@ -1,5 +1,4 @@
 import {Logger} from '@stefanwerfling/figtree';
-import {execFile} from 'child_process';
 
 /**
  * One global IPv6 address found on the WAN interface, as parsed from `ip -o -6 addr`.
@@ -29,18 +28,6 @@ export type WanGlobalV6Address = {
      */
     deprecated: boolean;
 };
-
-/**
- * Run `ip <args>` capturing stdout; never rejects (resolves with ok=false on error).
- * @param args - the `ip` command arguments
- */
-function runIpOut(args: string[]): Promise<{ok: boolean; stdout: string; stderr: string;}> {
-    return new Promise((resolve): void => {
-        execFile('ip', args, (error, stdout, stderr): void => {
-            resolve({ok: !error, stdout: stdout ?? '', stderr: stderr ?? ''});
-        });
-    });
-}
 
 /**
  * Parse the output of `ip -o -6 addr show dev <wan> scope global` into the WAN's global
@@ -134,61 +121,50 @@ export class WanIpv6Maintainer {
     }
 
     /**
-     * List the WAN's global-unicast IPv6 addresses, preferring the native binding
-     * (`addrList`) and falling back to `ip -6 addr show`. Only globally-routable unicast
-     * (2000::/3) is returned — ULA / link-local are skipped (same filter as
-     * {@link parseWanGlobalV6}), since those are what the ISP delegates and rotates.
+     * List the WAN's global-unicast IPv6 addresses via the native binding (`addrList`,
+     * rtnetlink — no `ip` shell-out). Only globally-routable unicast (2000::/3) is returned —
+     * ULA / link-local are skipped, since those are what the ISP delegates and rotates.
+     * Returns null when the binding is unavailable / it threw (then the GC is skipped).
      * @param wanInterface - the WAN interface name
      */
-    private async _listGlobalV6(wanInterface: string): Promise<WanGlobalV6Address[] | null> {
-        if (this._native?.addrList) {
-            try {
-                return this._native.addrList(wanInterface)
-                    .filter((addr) => addr.family === 'inet6' && (/^[23][0-9a-f]{3}:/u).test(addr.address.toLowerCase()))
-                    .map((addr) => ({
-                        address: addr.address.toLowerCase(),
-                        prefixLen: addr.prefixLen,
-                        prefix64: addr.address.toLowerCase().split(':', 4).join(':'),
-                        deprecated: addr.deprecated
-                    }));
-            } catch {
-                // fall through to the `ip` path
-            }
+    private _listGlobalV6(wanInterface: string): WanGlobalV6Address[] | null {
+        if (!this._native?.addrList) {
+            return null;
         }
 
-        const show = await runIpOut(['-o', '-6', 'addr', 'show', 'dev', wanInterface, 'scope', 'global']);
-
-        return show.ok ? parseWanGlobalV6(show.stdout) : null;
+        try {
+            return this._native.addrList(wanInterface)
+                .filter((addr) => addr.family === 'inet6' && (/^[23][0-9a-f]{3}:/u).test(addr.address.toLowerCase()))
+                .map((addr) => ({
+                    address: addr.address.toLowerCase(),
+                    prefixLen: addr.prefixLen,
+                    prefix64: addr.address.toLowerCase().split(':', 4).join(':'),
+                    deprecated: addr.deprecated
+                }));
+        } catch {
+            return null;
+        }
     }
 
     /**
-     * Delete a WAN IPv6 address, preferring the native binding (`addrDel`, idempotent) and
-     * falling back to `ip -6 addr del`. Returns whether it was removed (false = already gone
-     * or a real error, logged on the `ip` path).
+     * Delete a WAN IPv6 address via the native binding (`addrDel`, idempotent — no `ip`
+     * shell-out). Returns whether it was removed.
      * @param wanInterface - the WAN interface
      * @param address - the address (without prefix)
      * @param prefixLen - the prefix length
      */
-    private async _delGlobalV6(wanInterface: string, address: string, prefixLen: number): Promise<boolean> {
-        if (this._native?.addrDel) {
-            try {
-                this._native.addrDel(wanInterface, address, prefixLen);
-
-                return true;
-            } catch {
-                // fall through to the `ip` path
-            }
-        }
-
-        const del = await runIpOut(['-6', 'addr', 'del', `${address}/${prefixLen}`, 'dev', wanInterface]);
-
-        if (!del.ok && !(/Cannot assign|not exist/iu).test(del.stderr)) {
-            Logger.getLogger().warn(`Hostagent WAN: could not remove stale IPv6 ${address}/${prefixLen} on ${wanInterface}: ${del.stderr.trim()}`);
-
+    private _delGlobalV6(wanInterface: string, address: string, prefixLen: number): boolean {
+        if (!this._native?.addrDel) {
             return false;
         }
 
-        return del.ok;
+        try {
+            this._native.addrDel(wanInterface, address, prefixLen);
+
+            return true;
+        } catch {
+            return false;
+        }
     }
 
     /**
@@ -196,12 +172,12 @@ export class WanIpv6Maintainer {
      * prefixes and log an ISP prefix rotation when the preferred prefix changes.
      * @param wanInterface - the WAN (uplink) interface name; empty = nothing to do
      */
-    public async reconcile(wanInterface: string): Promise<void> {
+    public reconcile(wanInterface: string): void {
         if (wanInterface === '') {
             return;
         }
 
-        const addresses = await this._listGlobalV6(wanInterface);
+        const addresses = this._listGlobalV6(wanInterface);
 
         if (addresses === null) {
             return;
@@ -214,8 +190,7 @@ export class WanIpv6Maintainer {
                 continue;
             }
 
-            // eslint-disable-next-line no-await-in-loop -- few addresses, sequential del is fine
-            if (await this._delGlobalV6(wanInterface, addr.address, addr.prefixLen)) {
+            if (this._delGlobalV6(wanInterface, addr.address, addr.prefixLen)) {
                 removed.push(`${addr.address}/${addr.prefixLen}`);
             }
         }

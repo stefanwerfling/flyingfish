@@ -1,6 +1,6 @@
 import {Logger} from '@stefanwerfling/figtree';
-import {buildKeaDhcp6Config, deriveKeaPdLan, ipInCidr, KeaPdLan, parseKeaPdLeases, parseNeighborLinkLocal} from 'flyingfish_core';
-import {ChildProcess, execFile, spawn} from 'child_process';
+import {buildKeaDhcp6Config, deriveKeaPdLan, ipInCidr, KeaPdLan, parseKeaPdLeases} from 'flyingfish_core';
+import {ChildProcess, spawn} from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -21,32 +21,17 @@ const KEA_CONF = path.join(os.tmpdir(), 'ff-kea-dhcp6.conf');
 const KEA_LEASES = path.join(os.tmpdir(), 'ff-kea-leases6.csv');
 
 /**
- * Run `ip <args>` and resolve with its status + stdout (never rejects). Uses execFile with
- * ARRAY arguments (no shell), so values derived from the DHCPv6 exchange cannot inject a
- * command — the whole reason route installation lives here in code, not in a Kea-invoked
- * shell script.
- * @param args - the `ip` command arguments
- */
-function runIp(args: string[]): Promise<{ok: boolean; stdout: string;}> {
-    return new Promise((resolve): void => {
-        execFile('ip', args, (error, stdout): void => {
-            resolve({ok: !error, stdout: stdout ?? ''});
-        });
-    });
-}
-
-/**
  * KeaRunner — runs ONE `kea-dhcp6` process serving DHCPv6 prefix delegation for all
  * `pd-server` LANs (Pi-router epic — ULA-PD server), and installs the routes to the
  * delegated prefixes ITSELF (Kea only delegates). dnsmasq cannot delegate prefixes, so Kea
  * runs alongside it (dnsmasq keeps DHCPv4 + RA/SLAAC for direct clients).
  *
- * Routing is done in code (no run_script hook / shell-out): the runner watches Kea's
- * memfile lease database, and for each delegated prefix (IA_PD) resolves the requesting
- * router's link-local next-hop from the neighbour table (by the lease's MAC) and installs
- * `ip -6 route <prefix> via <link-local> dev <iface>` via execFile (array args, no shell).
- * Stale routes are removed when their lease is gone. Runs in the hostagent (NET_ADMIN,
- * host-net) container; real PD is only verifiable against a PD-capable downstream router.
+ * Routing is done in code over the native netfilter binding (rtnetlink — no run_script hook,
+ * no shell-out): the runner watches Kea's memfile lease database, and for each delegated
+ * prefix (IA_PD) resolves the requesting router's link-local next-hop from the neighbour
+ * table (by the lease's MAC) and installs the IPv6 route to it. Stale routes are removed when
+ * their lease is gone. Runs in the hostagent (NET_ADMIN, host-net) container; real PD is only
+ * verifiable against a PD-capable downstream router.
  */
 export class KeaRunner {
 
@@ -74,8 +59,8 @@ export class KeaRunner {
     private readonly _routes = new Map<string, {prefix: string; len: number; via: string; dev: string; lastSeen: number;}>();
 
     /**
-     * Native rtnetlink binding for route add/del (loaded once); falls back to `ip` via
-     * execFile when the addon or its route methods are unavailable.
+     * Native rtnetlink binding for route add/del + neighbour lookup (loaded once). When it or
+     * its methods are unavailable, PD routing is skipped (no `ip` shell-out fallback).
      */
     private readonly _binding: NetfilterNativeBinding | null = loadNetfilterBinding();
 
@@ -123,54 +108,75 @@ export class KeaRunner {
         }
 
         for (const [, route] of this._routes) {
-            void this._routeDel(route.prefix, route.len, route.dev);
+            this._routeDel(route.prefix, route.len, route.dev);
         }
 
         this._routes.clear();
     }
 
     /**
-     * Install/replace an IPv6 route via the native rtnetlink binding, falling back to `ip`
-     * (execFile, array args — no shell) when the binding is unavailable.
+     * Install/replace an IPv6 route via the native rtnetlink binding. Returns false when the
+     * binding is unavailable (PD routing is then skipped — no `ip` fallback).
      * @param prefix - the delegated prefix network address
      * @param len - the prefix length
      * @param via - the next-hop link-local
      * @param dev - the LAN interface
      */
-    private async _routeReplace(prefix: string, len: number, via: string, dev: string): Promise<boolean> {
-        if (typeof this._binding?.routeReplaceV6 === 'function') {
-            try {
-                this._binding.routeReplaceV6(prefix, len, via, dev);
-
-                return true;
-            } catch (error) {
-                Logger.getLogger().warn(`Hostagent PD: native route add failed for ${prefix}/${len}`, error);
-
-                return false;
-            }
+    private _routeReplace(prefix: string, len: number, via: string, dev: string): boolean {
+        if (typeof this._binding?.routeReplaceV6 !== 'function') {
+            return false;
         }
 
-        return (await runIp(['-6', 'route', 'replace', `${prefix}/${len}`, 'via', via, 'dev', dev])).ok;
+        try {
+            this._binding.routeReplaceV6(prefix, len, via, dev);
+
+            return true;
+        } catch (error) {
+            Logger.getLogger().warn(`Hostagent PD: native route add failed for ${prefix}/${len}`, error);
+
+            return false;
+        }
     }
 
     /**
-     * Delete an IPv6 route via the native binding, falling back to `ip`.
+     * Delete an IPv6 route via the native binding (no-op when unavailable; no `ip` fallback).
      * @param prefix - the delegated prefix network address
      * @param len - the prefix length
      * @param dev - the LAN interface
      */
-    private async _routeDel(prefix: string, len: number, dev: string): Promise<void> {
-        if (typeof this._binding?.routeDelV6 === 'function') {
-            try {
-                this._binding.routeDelV6(prefix, len, dev);
-            } catch {
-                // best-effort
-            }
-
+    private _routeDel(prefix: string, len: number, dev: string): void {
+        if (typeof this._binding?.routeDelV6 !== 'function') {
             return;
         }
 
-        await runIp(['-6', 'route', 'del', `${prefix}/${len}`, 'dev', dev]);
+        try {
+            this._binding.routeDelV6(prefix, len, dev);
+        } catch {
+            // best-effort
+        }
+    }
+
+    /**
+     * Resolve a downstream router's link-local next-hop on `dev` by its MAC, via the native
+     * neighbour table (no `ip` shell-out). Returns '' when the binding or the entry is absent.
+     * @param dev - the LAN interface
+     * @param hwaddr - the requesting router's MAC (from the Kea lease)
+     */
+    private _nextHopFor(dev: string, hwaddr: string): string {
+        if (typeof this._binding?.neighList !== 'function' || hwaddr === '') {
+            return '';
+        }
+
+        const want = hwaddr.toLowerCase();
+
+        try {
+            const entry = this._binding.neighList(dev)
+                .find((neigh) => neigh.lladdr.toLowerCase() === want && neigh.address.toLowerCase().startsWith('fe80:'));
+
+            return entry?.address ?? '';
+        } catch {
+            return '';
+        }
     }
 
     /**
@@ -261,16 +267,15 @@ export class KeaRunner {
                 tracked.lastSeen = now;
             }
 
-            // Neigh lookup is a READ — execFile `ip` (parsed by the tested pure helper) is
-            // fine; only the route WRITE goes through the native binding.
-            const neigh = await runIp(['-6', 'neigh', 'show', 'dev', lan.interface]);
-            const nextHop = parseNeighborLinkLocal(neigh.stdout, lease.hwaddr);
+            // Resolve the downstream router's link-local next-hop from the neighbour table
+            // (native, by the lease's MAC); the route WRITE is native too.
+            const nextHop = this._nextHopFor(lan.interface, lease.hwaddr);
 
             if (nextHop === '' || tracked?.via === nextHop) {
                 continue;
             }
 
-            if (await this._routeReplace(lease.prefix, lease.prefixLength, nextHop, lan.interface)) {
+            if (this._routeReplace(lease.prefix, lease.prefixLength, nextHop, lan.interface)) {
                 this._routes.set(routeKey, {prefix: lease.prefix, len: lease.prefixLength, via: nextHop, dev: lan.interface, lastSeen: now});
                 Logger.getLogger().info(`Hostagent PD: routed ${routeKey} via ${nextHop} dev ${lan.interface}`);
             }
@@ -280,7 +285,7 @@ export class KeaRunner {
         // single missed renewal must NOT drop downstream IPv6 (see ROUTE_GRACE_MS).
         for (const [routeKey, route] of [...this._routes]) {
             if (!desired.has(routeKey) && (now - route.lastSeen) > KeaRunner.ROUTE_GRACE_MS) {
-                await this._routeDel(route.prefix, route.len, route.dev);
+                this._routeDel(route.prefix, route.len, route.dev);
                 this._routes.delete(routeKey);
                 Logger.getLogger().info(`Hostagent PD: removed stale route ${routeKey} (lease gone > grace window)`);
             }

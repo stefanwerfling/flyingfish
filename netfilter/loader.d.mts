@@ -47,6 +47,15 @@ export type NetfilterNativeBinding = {
      * `ip route get 1` + `ip neigh show`). Null when no default route resolves. Optional.
      */
     hostRouteProbe?(): NetfilterNativeHostRoute | null;
+    /** List an interface's neighbour table (replaces `ip neigh show dev`). Optional. */
+    neighList?(dev: string): NetfilterNativeNeigh[];
+};
+
+/** One neighbour-table entry, as the native binding reports it. */
+export type NetfilterNativeNeigh = {
+    address: string;
+    /** Link-layer (MAC) address, lowercase `aa:bb:..` (empty if none). */
+    lladdr: string;
 };
 
 /** The node's default-route facts, as the native binding reports them. */

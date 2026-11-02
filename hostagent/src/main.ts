@@ -233,7 +233,7 @@ import {NetfilterConfigClient} from './inc/Netfilter/NetfilterConfigClient.js';
 
             // Drop stale (deprecated) WAN IPv6 prefixes left behind by ISP prefix rotations,
             // so NAT66 never masquerades to a black-holed source (see WanIpv6Maintainer).
-            await wanIpv6Maintainer.reconcile(wanInterface);
+            wanIpv6Maintainer.reconcile(wanInterface);
 
             if (wanRunner === null || wanRunner.iface !== wanInterface) {
                 if (wanRunner !== null) {
@@ -276,7 +276,7 @@ import {NetfilterConfigClient} from './inc/Netfilter/NetfilterConfigClient.js';
                     continue;
                 }
 
-                await ensureLanLinkUp(iface);
+                ensureLanLinkUp(iface);
 
                 if (!HostInterfaceScanner.hasCarrier(iface)) {
                     continue;
@@ -287,11 +287,11 @@ import {NetfilterConfigClient} from './inc/Netfilter/NetfilterConfigClient.js';
                 // Assign the LAN interface its static IP (up + addr) regardless of whether
                 // DHCP is enabled — the interface must own its gateway address for routing
                 // and for dnsmasq to bind to the subnet.
-                await ensureLanAddress(iface, lanConfig.address, lanConfig.prefix);
+                ensureLanAddress(iface, lanConfig.address, lanConfig.prefix);
 
                 // IPv6 (nat66/pd-server): assign the ULA /64 + ensure a link-local so
                 // dnsmasq's RA can be sourced and hit the wire (else clients never get IPv6).
-                await ensureLanIpv6(iface, lanConfig.ipv6Mode, lanConfig.ipv6Ula);
+                ensureLanIpv6(iface, lanConfig.ipv6Mode, lanConfig.ipv6Ula);
 
                 // pd-server: collect for the shared Kea DHCPv6-PD server (dnsmasq still
                 // does RA/SLAAC on this interface for directly-attached clients).
@@ -348,7 +348,7 @@ import {NetfilterConfigClient} from './inc/Netfilter/NetfilterConfigClient.js';
         // host IP + gateway (+ gateway MAC via the neighbour table) and report it to the
         // Hub over HTTP (replaces HostInfoStore-over-Redis).
         const reconcileHostInfo = async(): Promise<void> => {
-            const hostInfo = await HostRouteProbe.probe(netfilterBinding);
+            const hostInfo = HostRouteProbe.probe(netfilterBinding);
 
             if (hostInfo !== null) {
                 // Attach live host resource metrics (CPU/RAM/disk/load/temp) alongside
