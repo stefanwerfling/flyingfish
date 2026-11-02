@@ -5,8 +5,10 @@
 
 use crate::{pmtu, router, socket};
 use napi_derive::napi;
+use netlink_packet_route::address::{AddressAttribute, AddressFlag};
+use netlink_packet_route::link::LinkAttribute;
 use std::error::Error;
-use std::net::{Ipv4Addr, Ipv6Addr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::time::Duration;
 
 /// One LAN interface + its own NAT settings (JS: `{ name, nat44, ipv6Mode }`).
@@ -177,4 +179,187 @@ pub fn route_del_v6(dest: String, prefix_len: u8, dev: String) -> napi::Result<(
     let destination: Ipv6Addr =
         dest.parse().map_err(|_| napi::Error::from_reason(format!("invalid dest: {dest}")))?;
     run_route(route6_del(destination, prefix_len, &dev))
+}
+
+// ---------------------------------------------------------------------------------------
+// Link + address management over rtnetlink — the native replacement for the `ip link` /
+// `ip addr` shell-outs the hostagent used (Pi-router epic; same no-shell-out principle as
+// the nftables library). Typed args, no subprocess, no stdout parsing.
+// ---------------------------------------------------------------------------------------
+
+/// Block on an rtnetlink future returning a value (the value-returning sibling of `run_route`).
+fn run_route_t<T, F>(fut: F) -> napi::Result<T>
+where
+    F: std::future::Future<Output = Result<T, Box<dyn Error>>>,
+{
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|error| napi::Error::from_reason(error.to_string()))?;
+    runtime.block_on(fut).map_err(|error| napi::Error::from_reason(error.to_string()))
+}
+
+/// The positive errno carried by a netlink error (0 for non-netlink errors) — used to treat
+/// benign races as success (EEXIST on add, EADDRNOTAVAIL/ENODEV on delete).
+fn netlink_errno(err: &rtnetlink::Error) -> i32 {
+    match err {
+        rtnetlink::Error::NetlinkError(msg) => -msg.raw_code(),
+        _ => 0,
+    }
+}
+
+async fn link_set_mtu_impl(dev: &str, mtu: u32) -> Result<(), Box<dyn Error>> {
+    let (connection, handle, _) = rtnetlink::new_connection()?;
+    tokio::spawn(connection);
+    let index = if_index(&handle, dev).await?;
+    handle.link().set(index).mtu(mtu).execute().await?;
+    Ok(())
+}
+
+async fn link_set_up_impl(dev: &str) -> Result<(), Box<dyn Error>> {
+    let (connection, handle, _) = rtnetlink::new_connection()?;
+    tokio::spawn(connection);
+    let index = if_index(&handle, dev).await?;
+    handle.link().set(index).up().execute().await?;
+    Ok(())
+}
+
+async fn link_get_mtu_impl(dev: &str) -> Result<u32, Box<dyn Error>> {
+    use futures::TryStreamExt;
+    let (connection, handle, _) = rtnetlink::new_connection()?;
+    tokio::spawn(connection);
+    let mut links = handle.link().get().match_name(dev.to_string()).execute();
+    if let Some(link) = links.try_next().await? {
+        for attr in link.attributes {
+            if let LinkAttribute::Mtu(mtu) = attr {
+                return Ok(mtu);
+            }
+        }
+    }
+    Ok(0)
+}
+
+async fn addr_add_impl(dev: &str, ip: IpAddr, prefix_len: u8, replace: bool) -> Result<(), Box<dyn Error>> {
+    let (connection, handle, _) = rtnetlink::new_connection()?;
+    tokio::spawn(connection);
+    let index = if_index(&handle, dev).await?;
+    let mut req = handle.address().add(index, ip, prefix_len);
+    if replace {
+        req = req.replace();
+    }
+    match req.execute().await {
+        Ok(()) => Ok(()),
+        // EEXIST (17): the address is already present → idempotent success.
+        Err(error) if netlink_errno(&error) == 17 => Ok(()),
+        Err(error) => Err(error.into()),
+    }
+}
+
+async fn addr_del_impl(dev: &str, ip: IpAddr, prefix_len: u8) -> Result<(), Box<dyn Error>> {
+    let (connection, handle, _) = rtnetlink::new_connection()?;
+    tokio::spawn(connection);
+    let index = if_index(&handle, dev).await?;
+    // Build the AddressMessage via the add builder, then delete it (same idiom as route del).
+    let mut req = handle.address().add(index, ip, prefix_len);
+    let message = req.message_mut().clone();
+    match handle.address().del(message).execute().await {
+        Ok(()) => Ok(()),
+        // EADDRNOTAVAIL (99) / ENODEV (19) / ESRCH (3): already gone → idempotent success.
+        Err(error) if matches!(netlink_errno(&error), 99 | 19 | 3) => Ok(()),
+        Err(error) => Err(error.into()),
+    }
+}
+
+async fn addr_list_impl(dev: &str) -> Result<Vec<AddrInfo>, Box<dyn Error>> {
+    use futures::TryStreamExt;
+    let (connection, handle, _) = rtnetlink::new_connection()?;
+    tokio::spawn(connection);
+    let index = if_index(&handle, dev).await?;
+    let mut stream = handle.address().get().set_link_index_filter(index).execute();
+    let mut out = Vec::new();
+
+    while let Some(msg) = stream.try_next().await? {
+        let prefix_len = msg.header.prefix_len;
+        let mut address: Option<IpAddr> = None;
+        let mut preferred: Option<u32> = None;
+        let mut flagged_deprecated = false;
+
+        for attr in &msg.attributes {
+            match attr {
+                AddressAttribute::Address(ip) => address = Some(*ip),
+                AddressAttribute::CacheInfo(ci) => preferred = Some(ci.ifa_preferred),
+                AddressAttribute::Flags(flags) => {
+                    flagged_deprecated = flags.contains(&AddressFlag::Deprecated);
+                }
+                _ => {}
+            }
+        }
+
+        if let Some(ip) = address {
+            out.push(AddrInfo {
+                address: ip.to_string(),
+                prefix_len: u32::from(prefix_len),
+                family: if ip.is_ipv6() { "inet6".to_string() } else { "inet".to_string() },
+                // Deprecated = the IFA_F_DEPRECATED flag OR a zero preferred lifetime (the
+                // kernel's two ways of saying "this prefix is no longer preferred").
+                deprecated: flagged_deprecated || preferred == Some(0),
+            });
+        }
+    }
+
+    Ok(out)
+}
+
+/// One address on an interface (JS: `{ address, prefixLen, family, deprecated }`).
+#[napi(object)]
+pub struct AddrInfo {
+    pub address: String,
+    pub prefix_len: u32,
+    /// `inet` (IPv4) or `inet6` (IPv6).
+    pub family: String,
+    /// The address is deprecated (IFA_F_DEPRECATED / preferred_lft 0) — a black-holed prefix.
+    pub deprecated: bool,
+}
+
+/// Set a link's MTU (native `ip link set dev <dev> mtu <mtu>`).
+#[napi]
+pub fn link_set_mtu(dev: String, mtu: u32) -> napi::Result<()> {
+    run_route(link_set_mtu_impl(&dev, mtu))
+}
+
+/// Bring a link up (native `ip link set dev <dev> up`).
+#[napi]
+pub fn link_set_up(dev: String) -> napi::Result<()> {
+    run_route(link_set_up_impl(&dev))
+}
+
+/// The link's current MTU, or 0 if the interface is not found (native `ip link show`).
+#[napi]
+pub fn link_get_mtu(dev: String) -> napi::Result<u32> {
+    run_route_t(link_get_mtu_impl(&dev))
+}
+
+/// Add an IPv4/IPv6 address to an interface, idempotently (EEXIST = success). `replace`
+/// updates an existing address instead of failing. Native `ip addr add`.
+#[napi]
+pub fn addr_add(dev: String, address: String, prefix_len: u8, replace: bool) -> napi::Result<()> {
+    let ip: IpAddr =
+        address.parse().map_err(|_| napi::Error::from_reason(format!("invalid address: {address}")))?;
+    run_route(addr_add_impl(&dev, ip, prefix_len, replace))
+}
+
+/// Delete an address from an interface, idempotently (already-gone = success). Native
+/// `ip addr del`.
+#[napi]
+pub fn addr_del(dev: String, address: String, prefix_len: u8) -> napi::Result<()> {
+    let ip: IpAddr =
+        address.parse().map_err(|_| napi::Error::from_reason(format!("invalid address: {address}")))?;
+    run_route(addr_del_impl(&dev, ip, prefix_len))
+}
+
+/// List an interface's addresses (native `ip addr show dev <dev>`), with the deprecated flag
+/// so callers can GC black-holed prefixes.
+#[napi]
+pub fn addr_list(dev: String) -> napi::Result<Vec<AddrInfo>> {
+    run_route_t(addr_list_impl(&dev))
 }

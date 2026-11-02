@@ -1,5 +1,4 @@
 import {Logger} from '@stefanwerfling/figtree';
-import {execFile} from 'child_process';
 
 /**
  * The hard MTU bounds the applier clamps to: 1280 is the IPv6 minimum link MTU (RFC 8200),
@@ -17,27 +16,15 @@ export const MTU_MAX = 1500;
 export type MtuDetector = () => number;
 
 /**
- * Run `ip <args>` capturing stdout; never rejects (resolves ok=false on error).
- * @param args - the `ip` command arguments
+ * Read/set a link's MTU over the native netfilter binding (`linkGetMtu`/`linkSetMtu`,
+ * rtnetlink — no `ip` shell-out). Injected so the applier is testable and degrades to a
+ * no-op when the binding is unavailable. `getMtu` returns 0 when unknown; `setMtu` returns
+ * false on failure.
  */
-function runIp(args: string[]): Promise<{ok: boolean; stdout: string;}> {
-    return new Promise((resolve): void => {
-        execFile('ip', args, (error, stdout): void => {
-            resolve({ok: !error, stdout: stdout ?? ''});
-        });
-    });
-}
-
-/**
- * Parse the current link MTU out of `ip -o link show dev <iface>` output (the `mtu <n>`
- * token). Returns 0 when not found. Pure.
- * @param output - raw stdout of `ip -o link show dev <iface>`
- */
-export function parseLinkMtu(output: string): number {
-    const match = (/\bmtu\s+(\d+)/u).exec(output);
-
-    return match === null ? 0 : parseInt(match[1], 10);
-}
+export type LinkMtuOps = {
+    getMtu(dev: string): number;
+    setMtu(dev: string, mtu: number): boolean;
+};
 
 /**
  * Keeps the WAN interface's link MTU correct so the native `rt mtu` MSS clamp matches the
@@ -52,9 +39,10 @@ export function parseLinkMtu(output: string): number {
  * correctly (1452 for a 1492 path) so clients never emit oversized segments.
  *
  * `reconcile` applies the configured MTU (manual override) or, in auto mode (0), probes the
- * path MTU once per WAN interface and applies the result. Idempotent: it only runs `ip link
- * set` when the NIC's current MTU differs from the target, and only re-probes when the WAN
- * interface changes.
+ * path MTU once per WAN interface and applies the result. Idempotent: it only sets the MTU
+ * when the NIC's current value differs, and only re-probes when the WAN interface changes.
+ * All link I/O goes through the injected native binding (no shell-out); with no binding the
+ * whole applier is a safe no-op.
  */
 export class WanMtuApplier {
 
@@ -62,6 +50,11 @@ export class WanMtuApplier {
      * Detect the path MTU in auto mode (native ICMP probe in production; 0 = inconclusive).
      */
     private readonly _detect: MtuDetector;
+
+    /**
+     * Native link MTU get/set (no-op defaults when the binding is unavailable).
+     */
+    private readonly _link: LinkMtuOps;
 
     /**
      * The WAN interface the cached auto-detection belongs to (re-probe when it changes).
@@ -75,9 +68,14 @@ export class WanMtuApplier {
 
     /**
      * @param detect - path-MTU detector (defaults to "unknown", i.e. no auto-detection)
+     * @param link - native link MTU ops (defaults to a no-op when no binding is available)
      */
-    public constructor(detect: MtuDetector = (): number => 0) {
+    public constructor(
+        detect: MtuDetector = (): number => 0,
+        link: LinkMtuOps = {getMtu: (): number => 0, setMtu: (): boolean => false}
+    ) {
         this._detect = detect;
+        this._link = link;
     }
 
     /**
@@ -88,7 +86,7 @@ export class WanMtuApplier {
      * @param wanInterface - the WAN (uplink) interface name
      * @param configuredMtu - the configured MTU (0 = auto)
      */
-    public async reconcile(wanInterface: string, configuredMtu: number): Promise<void> {
+    public reconcile(wanInterface: string, configuredMtu: number): void {
         if (wanInterface === '') {
             return;
         }
@@ -102,21 +100,14 @@ export class WanMtuApplier {
             return;
         }
 
-        const show = await runIp(['-o', 'link', 'show', 'dev', wanInterface]);
+        const current = this._link.getMtu(wanInterface);
 
-        if (!show.ok) {
+        // getMtu 0 = couldn't read (no binding / iface gone) → do nothing rather than guess.
+        if (current === 0 || current === target) {
             return;
         }
 
-        const current = parseLinkMtu(show.stdout);
-
-        if (current === target) {
-            return;
-        }
-
-        const set = await runIp(['link', 'set', 'dev', wanInterface, 'mtu', String(target)]);
-
-        if (set.ok) {
+        if (this._link.setMtu(wanInterface, target)) {
             Logger.getLogger().info(
                 `Hostagent WAN: set ${wanInterface} MTU ${current} → ${target} ` +
                 `(${configuredMtu > 0 ? 'manual override' : 'auto-detected path MTU'}) — MSS clamp now matches the uplink`

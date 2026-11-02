@@ -28,7 +28,7 @@ import {HostInfoReporter} from './inc/Discovery/HostInfoReporter.js';
 import {HostMetricsCollector} from './inc/Discovery/HostMetricsCollector.js';
 import {DhcpLeaseReporter} from './inc/Lan/DhcpLeaseReporter.js';
 import {DnsmasqRunner} from './inc/Lan/DnsmasqRunner.js';
-import {ensureLanAddress, ensureLanIpv6, ensureLanLinkUp} from './inc/Lan/LanAddress.js';
+import {ensureLanAddress, ensureLanIpv6, ensureLanLinkUp, setLanNativeOps} from './inc/Lan/LanAddress.js';
 import {KeaRunner} from './inc/Lan/KeaRunner.js';
 import {LanConfigClient} from './inc/Lan/LanConfigClient.js';
 import {HostInterfaceScanner} from './inc/Discovery/HostInterfaceScanner.js';
@@ -173,6 +173,8 @@ import {NetfilterConfigClient} from './inc/Netfilter/NetfilterConfigClient.js';
         // WAN path-MTU probe both live in it (the probe replaces the `ping -M do` shell-out).
         const netfilterBinding = loadNetfilterBinding();
         const netfilterApplier = new NetfilterApplier(netfilterBinding);
+        // Let the LAN helpers use the native link/addr ops too (rtnetlink, no `ip` shell-out).
+        setLanNativeOps(netfilterBinding);
         const intervalMs = tConfig.hostagent?.reconcileIntervalMs ?? Config.DEFAULT_RECONCILE_INTERVAL_MS;
 
         if (!netfilterApplier.isAvailable()) {
@@ -182,14 +184,30 @@ import {NetfilterConfigClient} from './inc/Netfilter/NetfilterConfigClient.js';
         let wanRunner: DhcpClientRunner | null = null;
         // Keeps the WAN's IPv6 addressing healthy across ISP prefix rotations (removes
         // black-hole deprecated prefixes → kernel purges their masqueraded conntrack).
-        const wanIpv6Maintainer = new WanIpv6Maintainer();
+        const wanIpv6Maintainer = new WanIpv6Maintainer(netfilterBinding);
         // Keeps the WAN NIC's MTU correct (manual or auto-probed) so the native `rt mtu`
         // MSS clamp matches the real upstream PMTU — fixes TCP streams stalling mid-transfer
         // behind a smaller-PMTU uplink (e.g. Telekom PPPoE = 1492). Auto-detection uses the
         // netfilter addon's native DF-ICMP probe (public resolvers as anchors); 0 = unknown →
         // the applier leaves the link untouched. Returns 0 if the binding/probe is missing.
         const wanMtuApplier = new WanMtuApplier(
-            (): number => netfilterBinding?.probePathMtu?.(['1.1.1.1', '8.8.8.8', '9.9.9.9'], 1280, 1500, 500) ?? 0
+            (): number => netfilterBinding?.probePathMtu?.(['1.1.1.1', '8.8.8.8', '9.9.9.9'], 1280, 1500, 500) ?? 0,
+            {
+                getMtu: (dev): number => netfilterBinding?.linkGetMtu?.(dev) ?? 0,
+                setMtu: (dev, mtu): boolean => {
+                    if (!netfilterBinding?.linkSetMtu) {
+                        return false;
+                    }
+
+                    try {
+                        netfilterBinding.linkSetMtu(dev, mtu);
+
+                        return true;
+                    } catch {
+                        return false;
+                    }
+                }
+            }
         );
         const lanRunners = new Map<string, DnsmasqRunner>();
         // One Kea DHCPv6 process serves prefix delegation for ALL pd-server LANs (dnsmasq
@@ -211,7 +229,7 @@ import {NetfilterConfigClient} from './inc/Netfilter/NetfilterConfigClient.js';
 
             // Keep the WAN NIC's MTU correct (manual override, or auto-probed path MTU) so the
             // `rt mtu` MSS clamp matches the real uplink — otherwise full-size segments stall.
-            await wanMtuApplier.reconcile(wanInterface, wanMtu);
+            wanMtuApplier.reconcile(wanInterface, wanMtu);
 
             // Drop stale (deprecated) WAN IPv6 prefixes left behind by ISP prefix rotations,
             // so NAT66 never masquerades to a black-holed source (see WanIpv6Maintainer).

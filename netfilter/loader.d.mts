@@ -30,6 +30,28 @@ export type NetfilterNativeBinding = {
      * the detected MTU, or 0 when inconclusive. Replaces the `ping -M do` shell-out.
      */
     probePathMtu?(targets: string[], lo: number, hi: number, timeoutMs: number): number;
+    /** Set a link's MTU (rtnetlink — replaces `ip link set mtu`). Optional. */
+    linkSetMtu?(dev: string, mtu: number): void;
+    /** The link's current MTU, or 0 if not found (replaces `ip link show`). Optional. */
+    linkGetMtu?(dev: string): number;
+    /** Bring a link up (replaces `ip link set up`). Optional. */
+    linkSetUp?(dev: string): void;
+    /** Add an address idempotently (replaces `ip addr add`). Optional. */
+    addrAdd?(dev: string, address: string, prefixLen: number, replace: boolean): void;
+    /** Delete an address idempotently (replaces `ip addr del`). Optional. */
+    addrDel?(dev: string, address: string, prefixLen: number): void;
+    /** List an interface's addresses with the deprecated flag (replaces `ip addr show`). Optional. */
+    addrList?(dev: string): NetfilterNativeAddr[];
+};
+
+/** One address on an interface, as the native binding reports it. */
+export type NetfilterNativeAddr = {
+    address: string;
+    prefixLen: number;
+    /** `inet` (IPv4) or `inet6` (IPv6). */
+    family: string;
+    /** The address is deprecated (IFA_F_DEPRECATED / preferred_lft 0) — a black-holed prefix. */
+    deprecated: boolean;
 };
 
 /** Load the native binding, or `null` if it is unavailable (loaded defensively). */

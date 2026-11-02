@@ -2,6 +2,27 @@ import {Logger} from '@stefanwerfling/figtree';
 import {execFile} from 'child_process';
 
 /**
+ * The native link/address ops the LAN helpers prefer (netfilter binding, rtnetlink — no
+ * shell-out). Set once at startup; each helper falls back to `ip` when a method is missing
+ * or throws, so an older binding still works.
+ */
+type LanNativeOps = {
+    linkSetUp?(dev: string): void;
+    addrAdd?(dev: string, address: string, prefixLen: number, replace: boolean): void;
+};
+
+let nativeOps: LanNativeOps | null = null;
+
+/**
+ * Install the native binding the LAN helpers use (rtnetlink link/addr). Call once at startup;
+ * pass null (or omit) to keep the `ip` shell-out path.
+ * @param ops - the native binding, or null
+ */
+export function setLanNativeOps(ops: LanNativeOps | null): void {
+    nativeOps = ops;
+}
+
+/**
  * Run `ip <args>` and resolve with its exit status + stderr (never rejects).
  * @param args - the `ip` command arguments
  */
@@ -11,6 +32,56 @@ function runIp(args: string[]): Promise<{ok: boolean; stderr: string;}> {
             resolve({ok: !error, stderr: stderr ?? ''});
         });
     });
+}
+
+/**
+ * Bring a link up via the native binding; returns false when unavailable / it threw (→ the
+ * caller falls back to `ip`).
+ * @param iface - the interface name
+ */
+function nativeLinkUp(iface: string): boolean {
+    if (!nativeOps?.linkSetUp) {
+        return false;
+    }
+
+    try {
+        nativeOps.linkSetUp(iface);
+
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * Add an address via the native binding (idempotent in the addon); returns false when
+ * unavailable / it threw (→ the caller falls back to `ip`).
+ * @param iface - the interface
+ * @param cidr - the address in CIDR form
+ */
+function nativeAddrAdd(iface: string, cidr: string): boolean {
+    if (!nativeOps?.addrAdd) {
+        return false;
+    }
+
+    const slash = cidr.lastIndexOf('/');
+    if (slash < 0) {
+        return false;
+    }
+
+    const address = cidr.slice(0, slash);
+    const prefix = parseInt(cidr.slice(slash + 1), 10);
+    if (!Number.isInteger(prefix)) {
+        return false;
+    }
+
+    try {
+        nativeOps.addrAdd(iface, address, prefix, false);
+
+        return true;
+    } catch {
+        return false;
+    }
 }
 
 /**
@@ -33,7 +104,9 @@ export async function ensureLanLinkUp(iface: string): Promise<void> {
         return;
     }
 
-    await runIp(['link', 'set', 'dev', iface, 'up']);
+    if (!nativeLinkUp(iface)) {
+        await runIp(['link', 'set', 'dev', iface, 'up']);
+    }
 }
 
 export async function ensureLanAddress(iface: string, address: string, prefix: number): Promise<void> {
@@ -41,7 +114,11 @@ export async function ensureLanAddress(iface: string, address: string, prefix: n
         return;
     }
 
-    await runIp(['link', 'set', 'dev', iface, 'up']);
+    await ensureLanLinkUp(iface);
+
+    if (nativeAddrAdd(iface, `${address}/${prefix}`)) {
+        return;
+    }
 
     const result = await runIp(['addr', 'add', `${address}/${prefix}`, 'dev', iface]);
 
@@ -60,6 +137,12 @@ export async function ensureLanAddress(iface: string, address: string, prefix: n
  * @param extraArgs - extra `ip -6 addr add` args (e.g. `['scope','link']`)
  */
 async function addIpv6(iface: string, cidr: string, extraArgs: string[] = []): Promise<void> {
+    // The kernel derives the scope from the address (fe80::/10 → link), so the native add
+    // needs no explicit `scope link` — the `extraArgs` only matter for the `ip` fallback.
+    if (nativeAddrAdd(iface, cidr)) {
+        return;
+    }
+
     const result = await runIp(['-6', 'addr', 'add', cidr, 'dev', iface, ...extraArgs]);
 
     if (!result.ok && !(/File exists|already assigned/iu).test(result.stderr)) {
@@ -87,7 +170,7 @@ export async function ensureLanIpv6(iface: string, ipv6Mode: string, ula: string
         return;
     }
 
-    await runIp(['link', 'set', 'dev', iface, 'up']);
+    await ensureLanLinkUp(iface);
     await addIpv6(iface, 'fe80::1/64', ['scope', 'link']);
     await addIpv6(iface, ula);
 }
