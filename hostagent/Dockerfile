@@ -63,7 +63,8 @@ RUN npm prune --omit=dev --ignore-scripts
 # ---- runtime stage ---------------------------------------------------------
 FROM node:22-bookworm-slim AS runtime
 
-# udhcpc + dnsmasq + iproute2: WAN DHCP client, LAN DHCP/RA server, address management.
+# udhcpc + dnsmasq: WAN DHCP client + LAN DHCP (dnsmasq also does RA/SLAAC as a fallback
+# when the native RA sender is unavailable).
 # kea-dhcp6-server: DHCPv6 prefix delegation (PD server) for pd-server LANs — dnsmasq
 # can't delegate prefixes from a local pool, so Kea runs alongside it (dnsmasq keeps
 # DHCPv4 + RA/SLAAC). Kea only DELEGATES; the hostagent part installs the routes to the
