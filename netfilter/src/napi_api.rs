@@ -5,8 +5,12 @@
 
 use crate::{pmtu, router, socket};
 use napi_derive::napi;
+use netlink_packet_core::{NetlinkMessage, NetlinkPayload, NLM_F_REQUEST};
 use netlink_packet_route::address::{AddressAttribute, AddressFlag};
 use netlink_packet_route::link::LinkAttribute;
+use netlink_packet_route::neighbour::{NeighbourAddress, NeighbourAttribute};
+use netlink_packet_route::route::{RouteAddress, RouteAttribute, RouteMessage};
+use netlink_packet_route::{AddressFamily, RouteNetlinkMessage};
 use std::error::Error;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::time::Duration;
@@ -362,4 +366,121 @@ pub fn addr_del(dev: String, address: String, prefix_len: u8) -> napi::Result<()
 #[napi]
 pub fn addr_list(dev: String) -> napi::Result<Vec<AddrInfo>> {
     run_route_t(addr_list_impl(&dev))
+}
+
+/// This node's default-route facts (JS: `{ network, gateway, interface, hostip, gatewaymac }`).
+#[napi(object)]
+pub struct HostRouteInfo {
+    /// The probed destination (the default-route marker, e.g. `1.0.0.0`).
+    pub network: String,
+    pub gateway: String,
+    pub interface: String,
+    /// The source address the kernel would use toward the gateway (route PrefSource).
+    pub hostip: String,
+    /// The gateway's MAC from the neighbour table (lowercase `aa:bb:..`), or empty.
+    pub gatewaymac: String,
+}
+
+/// Format 6 bytes as a lowercase `aa:bb:cc:dd:ee:ff` MAC.
+fn format_mac(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(":")
+}
+
+async fn host_route_probe_impl() -> Result<Option<HostRouteInfo>, Box<dyn Error>> {
+    use futures::{StreamExt, TryStreamExt};
+    let (connection, mut handle, _) = rtnetlink::new_connection()?;
+    tokio::spawn(connection);
+
+    // A true `ip route get 1.0.0.0`: a NON-dump RTM_GETROUTE, so the kernel resolves the FIB
+    // (gateway, output interface AND the source address it would pick) — which rtnetlink's
+    // high-level route().get() cannot express (it always dumps).
+    let dest = Ipv4Addr::new(1, 0, 0, 0);
+    let mut message = RouteMessage::default();
+    message.header.address_family = AddressFamily::Inet;
+    message.header.destination_prefix_length = 32;
+    message.attributes.push(RouteAttribute::Destination(RouteAddress::Inet(dest)));
+
+    let mut request = NetlinkMessage::from(RouteNetlinkMessage::GetRoute(message));
+    request.header.flags = NLM_F_REQUEST;
+
+    let mut gateway: Option<IpAddr> = None;
+    let mut oif: Option<u32> = None;
+    let mut hostip: Option<IpAddr> = None;
+
+    if let Some(packet) = handle.request(request)?.next().await {
+        match packet.payload {
+            NetlinkPayload::InnerMessage(RouteNetlinkMessage::NewRoute(route)) => {
+                for attr in route.attributes {
+                    match attr {
+                        RouteAttribute::Gateway(RouteAddress::Inet(ip)) => gateway = Some(IpAddr::V4(ip)),
+                        RouteAttribute::PrefSource(RouteAddress::Inet(ip)) => hostip = Some(IpAddr::V4(ip)),
+                        RouteAttribute::Oif(index) => oif = Some(index),
+                        _ => {}
+                    }
+                }
+            }
+            NetlinkPayload::Error(err) => return Err(Box::new(err.to_io())),
+            _ => {}
+        }
+    }
+
+    let (gateway, oif) = match (gateway, oif) {
+        (Some(g), Some(o)) => (g, o),
+        // No default route resolved (e.g. attach mode with no gateway) → nothing to report.
+        _ => return Ok(None),
+    };
+
+    // Output-interface index → name.
+    let mut interface = String::new();
+    let mut links = handle.link().get().match_index(oif).execute();
+    if let Some(link) = links.try_next().await? {
+        for attr in link.attributes {
+            if let LinkAttribute::IfName(name) = attr {
+                interface = name;
+                break;
+            }
+        }
+    }
+
+    // Gateway MAC from the neighbour (ARP/ND) table: dump and match the destination.
+    let mut gatewaymac = String::new();
+    let mut neighbours = handle.neighbours().get().execute();
+    while let Some(neigh) = neighbours.try_next().await? {
+        let mut dst: Option<IpAddr> = None;
+        let mut lladdr: Option<Vec<u8>> = None;
+
+        for attr in &neigh.attributes {
+            match attr {
+                NeighbourAttribute::Destination(NeighbourAddress::Inet(ip)) => dst = Some(IpAddr::V4(*ip)),
+                NeighbourAttribute::Destination(NeighbourAddress::Inet6(ip)) => dst = Some(IpAddr::V6(*ip)),
+                NeighbourAttribute::LinkLocalAddress(bytes) => lladdr = Some(bytes.clone()),
+                _ => {}
+            }
+        }
+
+        if dst == Some(gateway) {
+            if let Some(bytes) = lladdr {
+                if bytes.len() == 6 {
+                    gatewaymac = format_mac(&bytes);
+                }
+            }
+            break;
+        }
+    }
+
+    Ok(Some(HostRouteInfo {
+        network: dest.to_string(),
+        gateway: gateway.to_string(),
+        interface,
+        hostip: hostip.map(|ip| ip.to_string()).unwrap_or_default(),
+        gatewaymac,
+    }))
+}
+
+/// Probe this node's default-route facts via a real FIB lookup + neighbour table — the
+/// native replacement for `ip route get 1` + `ip neigh show <gw>`. Returns null when no
+/// default route is resolvable.
+#[napi]
+pub fn host_route_probe() -> napi::Result<Option<HostRouteInfo>> {
+    run_route_t(host_route_probe_impl())
 }

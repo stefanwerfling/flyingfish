@@ -15,7 +15,7 @@ crate-type = ["cdylib", "rlib"]
 [features]
 default = ["napi"]
 # The napi addon surface (apply_router + the rtnetlink route helpers). Off → a pure Rust lib.
-napi = ["dep:napi", "dep:napi-derive", "dep:rtnetlink", "dep:netlink-packet-route", "dep:tokio", "dep:futures"]
+napi = ["dep:napi", "dep:napi-derive", "dep:rtnetlink", "dep:netlink-packet-route", "dep:netlink-packet-core", "dep:tokio", "dep:futures"]
 
 [dependencies]
 libc = "0.2"
@@ -25,6 +25,9 @@ rtnetlink = { version = "0.14", optional = true }
 # Direct handle on the message/attribute types rtnetlink returns (not re-exported by it);
 # pinned to the same 0.19 rtnetlink pulls in, so the types match. napi-gated.
 netlink-packet-route = { version = "0.19", optional = true }
+# Netlink message framing — for the non-dump RTM_GETROUTE FIB lookup (true `ip route get`,
+# which rtnetlink's high-level route().get() can't express). napi-gated.
+netlink-packet-core = { version = "0.7", optional = true }
 tokio = { version = "1", features = ["rt", "net", "time"], optional = true }
 futures = { version = "0.3", optional = true }
 

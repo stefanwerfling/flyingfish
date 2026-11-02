@@ -348,7 +348,7 @@ import {NetfilterConfigClient} from './inc/Netfilter/NetfilterConfigClient.js';
         // host IP + gateway (+ gateway MAC via the neighbour table) and report it to the
         // Hub over HTTP (replaces HostInfoStore-over-Redis).
         const reconcileHostInfo = async(): Promise<void> => {
-            const hostInfo = await HostRouteProbe.probe();
+            const hostInfo = await HostRouteProbe.probe(netfilterBinding);
 
             if (hostInfo !== null) {
                 // Attach live host resource metrics (CPU/RAM/disk/load/temp) alongside

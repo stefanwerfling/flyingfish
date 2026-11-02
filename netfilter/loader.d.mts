@@ -42,6 +42,20 @@ export type NetfilterNativeBinding = {
     addrDel?(dev: string, address: string, prefixLen: number): void;
     /** List an interface's addresses with the deprecated flag (replaces `ip addr show`). Optional. */
     addrList?(dev: string): NetfilterNativeAddr[];
+    /**
+     * Probe the node's default-route facts via a real FIB lookup + neighbour table (replaces
+     * `ip route get 1` + `ip neigh show`). Null when no default route resolves. Optional.
+     */
+    hostRouteProbe?(): NetfilterNativeHostRoute | null;
+};
+
+/** The node's default-route facts, as the native binding reports them. */
+export type NetfilterNativeHostRoute = {
+    network: string;
+    gateway: string;
+    interface: string;
+    hostip: string;
+    gatewaymac: string;
 };
 
 /** One address on an interface, as the native binding reports it. */
