@@ -12,6 +12,7 @@
 pub mod netlink;
 pub mod nft;
 pub mod pmtu;
+pub mod radv;
 pub mod router;
 pub mod socket;
 
