@@ -25,6 +25,11 @@ export type NetfilterNativeBinding = {
     /** IPv6 route management over rtnetlink (optional — older builds may lack it). */
     routeReplaceV6?(dest: string, prefixLen: number, via: string, dev: string): void;
     routeDelV6?(dest: string, prefixLen: number, dev: string): void;
+    /**
+     * Probe the WAN path MTU with DF ICMP echoes (optional — older builds lack it). Returns
+     * the detected MTU, or 0 when inconclusive. Replaces the `ping -M do` shell-out.
+     */
+    probePathMtu?(targets: string[], lo: number, hi: number, timeoutMs: number): number;
 };
 
 /** Load the native binding, or `null` if it is unavailable (loaded defensively). */

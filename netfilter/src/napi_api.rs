@@ -3,10 +3,11 @@
 //! library (`router` + `socket`) instead of rustables. Gated behind the `napi` feature so the
 //! pure modules stay testable without the Node runtime.
 
-use crate::{router, socket};
+use crate::{pmtu, router, socket};
 use napi_derive::napi;
 use std::error::Error;
-use std::net::Ipv6Addr;
+use std::net::{Ipv4Addr, Ipv6Addr};
+use std::time::Duration;
 
 /// One LAN interface + its own NAT settings (JS: `{ name, nat44, ipv6Mode }`).
 #[napi(object)]
@@ -76,6 +77,29 @@ pub fn apply_router(
     let batch = router::build_router_batch(&wan_interface, &rlans, forward, &rfwds, &existing)
         .map_err(napi::Error::from_reason)?;
     socket::apply(&batch).map_err(|e| napi::Error::from_reason(e.to_string()))
+}
+
+/// Probe the real WAN path MTU (Pi-router WAN MTU fix) — the native replacement for a
+/// `ping -M do` shell-out. Sends DF ICMP echoes of decreasing size to the first reachable
+/// `targets` anchor and binary-searches the largest that still replies. Returns the detected
+/// MTU, or 0 when inconclusive (no anchor answers / CAP_NET_RAW missing) so the caller leaves
+/// the link untouched. Needs CAP_NET_RAW (Docker's default cap set) to open the ICMP socket.
+/// @param targets - IPv4 anchor addresses to probe, in order
+/// @param lo - search floor (clamped to the 1280 IPv6 minimum)
+/// @param hi - search ceiling (clamped to 1500)
+/// @param timeoutMs - per-reply wait in milliseconds
+#[napi]
+pub fn probe_path_mtu(targets: Vec<String>, lo: u32, hi: u32, timeout_ms: u32) -> u32 {
+    let addrs: Vec<Ipv4Addr> = targets.iter().filter_map(|t| t.parse().ok()).collect();
+    if addrs.is_empty() {
+        return 0;
+    }
+
+    let timeout = Duration::from_millis(u64::from(timeout_ms.max(1)));
+
+    // A socket/probe failure is reported as 0 (unknown) — never an exception; the WAN MTU is
+    // best-effort and must never break the reconcile loop.
+    pmtu::probe(&addrs, lo as u16, hi as u16, timeout).unwrap_or(0) as u32
 }
 
 // ---------------------------------------------------------------------------------------

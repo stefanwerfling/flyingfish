@@ -12,6 +12,7 @@ import {
     startHubRegistration
 } from 'flyingfish_core';
 import {SchemaDefaultArgs} from 'figtree-schemas';
+import {loadNetfilterBinding} from 'flyingfish_netfilter/loader.mjs';
 import {buildHostagentCapabilityManifest} from 'flyingfish_schemas';
 import * as fs from 'fs';
 import os from 'os';
@@ -168,7 +169,10 @@ import {NetfilterConfigClient} from './inc/Netfilter/NetfilterConfigClient.js';
         const hostInfoReporter = new HostInfoReporter(tConfig.registry.url, tConfig.registry.secret);
         const hostMetricsCollector = new HostMetricsCollector();
         const netfilterClient = new NetfilterConfigClient(tConfig.registry.url, tConfig.registry.secret);
-        const netfilterApplier = new NetfilterApplier();
+        // Load the native netfilter binding once and share it: the ruleset applier AND the
+        // WAN path-MTU probe both live in it (the probe replaces the `ping -M do` shell-out).
+        const netfilterBinding = loadNetfilterBinding();
+        const netfilterApplier = new NetfilterApplier(netfilterBinding);
         const intervalMs = tConfig.hostagent?.reconcileIntervalMs ?? Config.DEFAULT_RECONCILE_INTERVAL_MS;
 
         if (!netfilterApplier.isAvailable()) {
@@ -181,8 +185,12 @@ import {NetfilterConfigClient} from './inc/Netfilter/NetfilterConfigClient.js';
         const wanIpv6Maintainer = new WanIpv6Maintainer();
         // Keeps the WAN NIC's MTU correct (manual or auto-probed) so the native `rt mtu`
         // MSS clamp matches the real upstream PMTU — fixes TCP streams stalling mid-transfer
-        // behind a smaller-PMTU uplink (e.g. Telekom PPPoE = 1492).
-        const wanMtuApplier = new WanMtuApplier();
+        // behind a smaller-PMTU uplink (e.g. Telekom PPPoE = 1492). Auto-detection uses the
+        // netfilter addon's native DF-ICMP probe (public resolvers as anchors); 0 = unknown →
+        // the applier leaves the link untouched. Returns 0 if the binding/probe is missing.
+        const wanMtuApplier = new WanMtuApplier(
+            (): number => netfilterBinding?.probePathMtu?.(['1.1.1.1', '8.8.8.8', '9.9.9.9'], 1280, 1500, 500) ?? 0
+        );
         const lanRunners = new Map<string, DnsmasqRunner>();
         // One Kea DHCPv6 process serves prefix delegation for ALL pd-server LANs (dnsmasq
         // can't delegate); it runs alongside dnsmasq (which keeps DHCPv4 + RA/SLAAC).

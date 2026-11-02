@@ -9,57 +9,12 @@ export const MTU_MIN = 1280;
 export const MTU_MAX = 1500;
 
 /**
- * The ICMP/IPv4 overhead subtracted from an MTU to get a `ping` payload size: 20-byte IPv4
- * header + 8-byte ICMP header. A DF ping of payload `mtu - 28` probes exactly whether a
- * packet of `mtu` bytes fits the path.
+ * Detect the WAN path MTU, or return 0 when it cannot be determined (then the link is left
+ * untouched). Injected so the applier is testable and does not hard-depend on the native
+ * addon; in production it is backed by the netfilter addon's native ICMP probe
+ * (`probePathMtu`), which replaces the old `ping -M do` shell-out.
  */
-const PING_OVERHEAD = 28;
-
-/**
- * Default anchors probed for the path MTU — a packet to a public host traverses the whole
- * uplink (incl. a PPPoE constriction beyond the router), so this measures the REAL PMTU, not
- * just the local link. Several in case one filters ICMP / is unreachable.
- */
-const DEFAULT_ANCHORS = ['1.1.1.1', '8.8.8.8', '9.9.9.9'];
-
-/**
- * A single DF-probe predicate: does a packet of `mtu` bytes reach the anchor without
- * fragmentation? Injectable so the binary search is unit-testable without real I/O.
- */
-export type MtuProbe = (mtu: number) => Promise<boolean>;
-
-/**
- * Binary-search the largest MTU in `[lo, hi]` that still passes the DF `probe` (the path
- * MTU). Pure control flow (the probe does the I/O). Returns 0 when even `lo` fails — i.e.
- * the probe is unreliable (ICMP filtered / anchor down), so the caller must NOT shrink the
- * link blindly. Assumes `probe` is monotonic (if `m` fails, every larger size fails too).
- * @param probe - the DF-probe predicate
- * @param lo - the smallest MTU to consider (known-safe floor)
- * @param hi - the largest MTU to consider
- */
-export const findMaxMtu = async(probe: MtuProbe, lo: number = MTU_MIN, hi: number = MTU_MAX): Promise<number> => {
-    // The floor must pass; if it does not, the path/ICMP is unreliable — signal "unknown".
-    if (!await probe(lo)) {
-        return 0;
-    }
-
-    let low = lo;
-    let high = hi;
-
-    while (low < high) {
-        // Bias the midpoint up so the loop makes progress and converges on the largest pass.
-        const mid = Math.ceil((low + high) / 2);
-
-        // eslint-disable-next-line no-await-in-loop -- a binary search is inherently sequential
-        if (await probe(mid)) {
-            low = mid;
-        } else {
-            high = mid - 1;
-        }
-    }
-
-    return low;
-};
+export type MtuDetector = () => number;
 
 /**
  * Run `ip <args>` capturing stdout; never rejects (resolves ok=false on error).
@@ -104,15 +59,9 @@ export function parseLinkMtu(output: string): number {
 export class WanMtuApplier {
 
     /**
-     * The anchors to DF-probe in auto mode.
+     * Detect the path MTU in auto mode (native ICMP probe in production; 0 = inconclusive).
      */
-    private readonly _anchors: string[];
-
-    /**
-     * Runs one DF ping; injectable for tests. Resolves true when a `mtu`-byte packet reaches
-     * the anchor without fragmentation.
-     */
-    private readonly _probe: MtuProbe;
+    private readonly _detect: MtuDetector;
 
     /**
      * The WAN interface the cached auto-detection belongs to (re-probe when it changes).
@@ -125,17 +74,15 @@ export class WanMtuApplier {
     private _detectedMtu = 0;
 
     /**
-     * @param probe - optional DF-probe implementation (defaults to a real `ping -M do`)
-     * @param anchors - optional anchor host list (defaults to public resolvers)
+     * @param detect - path-MTU detector (defaults to "unknown", i.e. no auto-detection)
      */
-    public constructor(probe?: MtuProbe, anchors: string[] = DEFAULT_ANCHORS) {
-        this._anchors = anchors;
-        this._probe = probe ?? ((mtu): Promise<boolean> => this._pingDf(mtu));
+    public constructor(detect: MtuDetector = (): number => 0) {
+        this._detect = detect;
     }
 
     /**
      * Apply the WAN interface's MTU. `configuredMtu > 0` is a manual override (clamped to
-     * [1280, 1500]); `0` means auto — probe the path MTU once per interface and apply it.
+     * [1280, 1500]); `0` means auto — detect the path MTU once per interface and apply it.
      * No-op when the interface is empty, when auto-detection is inconclusive, or when the
      * NIC already has the target MTU.
      * @param wanInterface - the WAN (uplink) interface name
@@ -148,7 +95,7 @@ export class WanMtuApplier {
 
         const target = configuredMtu > 0
             ? Math.min(Math.max(Math.trunc(configuredMtu), MTU_MIN), MTU_MAX)
-            : await this._autoDetect(wanInterface);
+            : this._autoDetect(wanInterface);
 
         // 0 = nothing to apply (auto-detect inconclusive): never shrink the link on a guess.
         if (target === 0) {
@@ -180,17 +127,17 @@ export class WanMtuApplier {
     }
 
     /**
-     * Auto-detect the path MTU for the WAN interface, caching per interface so the (several
-     * pings) probe runs only on first sight / an interface change. Returns 0 when the probe
-     * is inconclusive (so the caller leaves the link untouched).
+     * Auto-detect the path MTU for the WAN interface, caching per interface so the probe runs
+     * only on first sight / an interface change. Returns 0 when inconclusive (so the caller
+     * leaves the link untouched).
      * @param wanInterface - the WAN interface name
      */
-    private async _autoDetect(wanInterface: string): Promise<number> {
+    private _autoDetect(wanInterface: string): number {
         if (this._detectedIface === wanInterface && this._detectedMtu > 0) {
             return this._detectedMtu;
         }
 
-        const detected = await findMaxMtu(this._probe);
+        const detected = this._detect();
 
         if (detected > 0) {
             this._detectedIface = wanInterface;
@@ -199,37 +146,6 @@ export class WanMtuApplier {
         }
 
         return detected;
-    }
-
-    /**
-     * Real DF-probe: send one `ping -M do -s <mtu-28>` to the first reachable anchor. True
-     * when it replies (the `mtu`-byte packet fits the path). Tries anchors in order so a
-     * single ICMP-filtering host does not poison the result.
-     * @param mtu - the MTU candidate to probe
-     */
-    private _pingDf(mtu: number): Promise<boolean> {
-        const payload = String(mtu - PING_OVERHEAD);
-
-        const tryAnchor = (index: number): Promise<boolean> => new Promise((resolve): void => {
-            if (index >= this._anchors.length) {
-                resolve(false);
-
-                return;
-            }
-
-            execFile('ping', ['-c', '1', '-W', '1', '-M', 'do', '-s', payload, this._anchors[index]], (error): void => {
-                if (!error) {
-                    resolve(true);
-
-                    return;
-                }
-
-                // This anchor did not answer at this size — try the next one.
-                tryAnchor(index + 1).then(resolve).catch((): void => resolve(false));
-            });
-        });
-
-        return tryAnchor(0);
     }
 
 }

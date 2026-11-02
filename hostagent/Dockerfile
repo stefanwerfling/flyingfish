@@ -68,11 +68,10 @@ FROM node:22-bookworm-slim AS runtime
 # can't delegate prefixes from a local pool, so Kea runs alongside it (dnsmasq keeps
 # DHCPv4 + RA/SLAAC). Kea only DELEGATES; the hostagent part installs the routes to the
 # delegated prefixes itself (watching Kea's lease file), so there is no shell-out hook.
-# (netfilter — incl. the MSS clamp — runs entirely over netlink via the .node addon; it
-# needs NET_ADMIN but no `nft` binary and no extra package.)
-# iputils-ping: the WAN MTU auto-detect probes the real path MTU with `ping -M do` (DF);
-# busybox ping cannot set the don't-fragment flag, so the full iputils ping is required.
-RUN apt-get update -y && apt-get install -y udhcpc dnsmasq iproute2 kea-dhcp6-server iputils-ping && rm -rf /var/lib/apt/lists/*
+# (netfilter — incl. the MSS clamp AND the WAN path-MTU probe — runs entirely over raw
+# sockets via the .node addon; it needs NET_ADMIN + NET_RAW but no `nft`/`ping` binary and
+# no extra package. NET_RAW is in Docker's default cap set.)
+RUN apt-get update -y && apt-get install -y udhcpc dnsmasq iproute2 kea-dhcp6-server && rm -rf /var/lib/apt/lists/*
 RUN mkdir -p /var/lib/flyingfish
 
 WORKDIR /opt/flyingfish
