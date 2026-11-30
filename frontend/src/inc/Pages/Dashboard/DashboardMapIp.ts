@@ -200,7 +200,15 @@ export class DashboardMapIp extends Element {
         this._source.clear();
 
         for (const data of list) {
-            const geom = new Point(fromLonLat([parseFloat(data.longitude), parseFloat(data.latitude)]));
+            const longitude = parseFloat(data.longitude);
+            const latitude = parseFloat(data.latitude);
+
+            // a location without coordinates (country only) has no place on the map
+            if (!Number.isFinite(longitude) || !Number.isFinite(latitude)) {
+                continue;
+            }
+
+            const geom = new Point(fromLonLat([longitude, latitude]));
             const feature = new Feature(geom);
 
             feature.set('content', data.content);

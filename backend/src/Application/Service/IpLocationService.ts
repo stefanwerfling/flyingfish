@@ -6,6 +6,7 @@ import {
     IpWhitelistServiceDB,
     Logger
 } from 'flyingfish_core';
+import {InternetData} from '../../inc/Provider/InternetData/InternetData.js';
 import {IpLocateIo} from '../../inc/Provider/IpLocate/IpLocateIo.js';
 import {Settings as GlobalSettings} from '../../inc/Settings/Settings.js';
 
@@ -38,17 +39,22 @@ export class IpLocationService extends ServiceJobAbstract {
 
     /**
      * Resolve (and cache) the location id for an IP, creating a new
-     * `IpLocationDB` entry via the IP-locate provider when unknown.
+     * `IpLocationDB` entry via the selected IP-locate provider when unknown.
      * @param {string} ip
+     * @param {string} provider Value of the BLACKLIST_IPLOCATE setting.
      * @return {number|null}
      * @protected
      * @throws Error
      */
-    protected async _getIpLocation(ip: string): Promise<number | null> {
+    protected async _getIpLocation(ip: string, provider: string): Promise<number | null> {
         const aIpLocation = await IpLocationServiceDB.getInstance().findByIp(ip);
 
         if (aIpLocation) {
             return aIpLocation.id;
+        }
+
+        if (provider === InternetData.SETTING_KEY) {
+            return this._createInternetDataLocation(ip);
         }
 
         const location = await IpLocateIo.location(ip);
@@ -69,6 +75,43 @@ export class IpLocationService extends ServiceJobAbstract {
             newIpLocation.postal_code = location.postal_code || '';
             newIpLocation.org = `${location.company?.name}`;
             newIpLocation.asn = `${location.asn?.asn}`;
+
+            newIpLocation = await IpLocationServiceDB.getInstance().save(newIpLocation);
+
+            return newIpLocation.id;
+        }
+
+        return null;
+    }
+
+    /**
+     * Create a new `IpLocationDB` entry for an IP via InternetData.
+     * The answer without an api key has the country and the ASN, so the city, postal code and
+     * coordinates stay empty (https://internetdata.io/terms, https://internetdata.io/privacy).
+     * @param {string} ip
+     * @return {number|null}
+     * @protected
+     * @throws Error
+     */
+    protected async _createInternetDataLocation(ip: string): Promise<number | null> {
+        const location = await InternetData.location(ip);
+
+        if (location && location.ip) {
+            Logger.getLogger().info('IpLocationService::_createInternetDataLocation: new Location by ip: %s', ip);
+
+            let newIpLocation = new IpLocationDB();
+
+            newIpLocation.ip = location.ip;
+            newIpLocation.country = location.location?.country_name || '';
+            newIpLocation.country_code = location.location?.country || '';
+            newIpLocation.city = '';
+            newIpLocation.continent = location.location?.continent_name || '';
+            newIpLocation.latitude = '';
+            newIpLocation.longitude = '';
+            newIpLocation.time_zone = location.location?.timezone || '';
+            newIpLocation.postal_code = '';
+            newIpLocation.org = location.asn?.name || '';
+            newIpLocation.asn = location.asn?.asn ? `AS${location.asn.asn}` : '';
 
             newIpLocation = await IpLocationServiceDB.getInstance().save(newIpLocation);
 
@@ -100,7 +143,7 @@ export class IpLocationService extends ServiceJobAbstract {
         if (listB) {
             for await (const entry of listB) {
                 try {
-                    const ipLocationId = await this._getIpLocation(entry.ip);
+                    const ipLocationId = await this._getIpLocation(entry.ip, blacklistLocate);
 
                     if (ipLocationId === null) {
                         Logger.getLogger().info('IpLocationService::location: Location not found by ip: %s', entry.ip);
@@ -122,7 +165,7 @@ export class IpLocationService extends ServiceJobAbstract {
         if (listW) {
             for await (const entry of listW) {
                 try {
-                    const ipLocationId = await this._getIpLocation(entry.ip);
+                    const ipLocationId = await this._getIpLocation(entry.ip, blacklistLocate);
 
                     if (ipLocationId === null) {
                         Logger.getLogger().info('IpLocationService::location: Location not found by ip: %s', entry.ip);
