@@ -94,6 +94,10 @@ export class Settings extends BasePage {
                     {
                         key: 'iplocate.io',
                         value: 'IPLocate.io'
+                    },
+                    {
+                        key: 'internetdata.io',
+                        value: 'InternetData'
                     }
                 ]);
                 selectBlIpLocate.setSelectedValue(settingList.blacklist.iplocate);
