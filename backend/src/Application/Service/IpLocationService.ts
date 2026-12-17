@@ -6,6 +6,7 @@ import {
     IpWhitelistServiceDB,
     Logger
 } from 'flyingfish_core';
+import {Ip2LocationIo} from '../../inc/Provider/Ip2LocationIo/Ip2LocationIo.js';
 import {IpLocateIo} from '../../inc/Provider/IpLocate/IpLocateIo.js';
 import {Settings as GlobalSettings} from '../../inc/Settings/Settings.js';
 
@@ -38,17 +39,22 @@ export class IpLocationService extends ServiceJobAbstract {
 
     /**
      * Resolve (and cache) the location id for an IP, creating a new
-     * `IpLocationDB` entry via the IP-locate provider when unknown.
+     * `IpLocationDB` entry via the selected IP-locate provider when unknown.
      * @param {string} ip
+     * @param {string} provider Value of the BLACKLIST_IPLOCATE setting.
      * @return {number|null}
      * @protected
      * @throws Error
      */
-    protected async _getIpLocation(ip: string): Promise<number | null> {
+    protected async _getIpLocation(ip: string, provider: string): Promise<number | null> {
         const aIpLocation = await IpLocationServiceDB.getInstance().findByIp(ip);
 
         if (aIpLocation) {
             return aIpLocation.id;
+        }
+
+        if (provider === Ip2LocationIo.PROVIDER_NAME) {
+            return this._getIpLocationByIp2LocationIo(ip);
         }
 
         const location = await IpLocateIo.location(ip);
@@ -69,6 +75,41 @@ export class IpLocationService extends ServiceJobAbstract {
             newIpLocation.postal_code = location.postal_code || '';
             newIpLocation.org = `${location.company?.name}`;
             newIpLocation.asn = `${location.asn?.asn}`;
+
+            newIpLocation = await IpLocationServiceDB.getInstance().save(newIpLocation);
+
+            return newIpLocation.id;
+        }
+
+        return null;
+    }
+
+    /**
+     * Create a new `IpLocationDB` entry via IP2Location.io.
+     * @param {string} ip
+     * @return {number|null}
+     * @protected
+     * @throws Error
+     */
+    protected async _getIpLocationByIp2LocationIo(ip: string): Promise<number | null> {
+        const location = await Ip2LocationIo.location(ip);
+
+        if (location && location.ip && location.latitude !== null && location.longitude !== null) {
+            Logger.getLogger().info('IpLocationService::_getIpLocationByIp2LocationIo: new Location by ip: %s', ip);
+
+            let newIpLocation = new IpLocationDB();
+
+            newIpLocation.ip = location.ip;
+            newIpLocation.country = location.country_name || '';
+            newIpLocation.country_code = location.country_code || '';
+            newIpLocation.city = location.city_name || '';
+            newIpLocation.continent = '';
+            newIpLocation.latitude = `${location.latitude}`;
+            newIpLocation.longitude = `${location.longitude}`;
+            newIpLocation.time_zone = location.time_zone || '';
+            newIpLocation.postal_code = location.zip_code || '';
+            newIpLocation.org = location.as || '';
+            newIpLocation.asn = location.asn ? `AS${location.asn}` : '';
 
             newIpLocation = await IpLocationServiceDB.getInstance().save(newIpLocation);
 
@@ -100,7 +141,7 @@ export class IpLocationService extends ServiceJobAbstract {
         if (listB) {
             for await (const entry of listB) {
                 try {
-                    const ipLocationId = await this._getIpLocation(entry.ip);
+                    const ipLocationId = await this._getIpLocation(entry.ip, blacklistLocate);
 
                     if (ipLocationId === null) {
                         Logger.getLogger().info('IpLocationService::location: Location not found by ip: %s', entry.ip);
@@ -122,7 +163,7 @@ export class IpLocationService extends ServiceJobAbstract {
         if (listW) {
             for await (const entry of listW) {
                 try {
-                    const ipLocationId = await this._getIpLocation(entry.ip);
+                    const ipLocationId = await this._getIpLocation(entry.ip, blacklistLocate);
 
                     if (ipLocationId === null) {
                         Logger.getLogger().info('IpLocationService::location: Location not found by ip: %s', entry.ip);
